@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { APP_ROOT, ensureDirs } from '../env'
-import { lessonRequests } from '../host'
+import { lessonRequests, runtime } from '../host'
 import { ApiError } from '../lib/errors'
 import type { ConfirmedSolution, GradeResult, LocateResult, RecognizeResult, TaskState } from '../types'
 
@@ -21,10 +22,7 @@ export interface RecognitionRec extends RecognizeResult {
 export interface GradingRec {
   task_id: string; confirm_id: string; owner_id: string; result: GradeResult
   derivation: { text: string; latex: string | null }[]; created_at: string
-  /** 记录来源：ocr=常规链路；copy=复制错题补做（台账不新增卡片） */
-  source?: 'ocr' | 'copy'
-  /** 复制补做：指向原批改 task_id */
-  copied_from?: string | null
+  source?: 'ocr' | 'copy'; copied_from?: string | null
 }
 export interface NoteRec { grade_task_id: string; owner_id: string; note: string; updated_at: string }
 export interface LocateRec { confirm_id: string; owner_id: string; result: LocateResult; created_at: string }
@@ -70,15 +68,11 @@ export interface BatchCandidateRec {
   question_no: string | null; stem_text: string; stem_hash: string; dup_of: string | null; ocr_conf: number; kg: string[]
   state: 'pending' | 'accepted' | 'skipped' | 'merged'; question_id: string | null; created_at: string
 }
-/** 复制错题的一次补做记录（归属原题，不新增错题卡片、不新建复习计划） */
 export interface CopyAttemptRec {
-  copy_id: string; owner_id: string
-  /** 原批改 task_id */
-  grade_task_id: string
+  copy_id: string; owner_id: string; grade_task_id: string
   question_id: string | null; stem: string; knowledge_points: string[]
   image_id: string | null; steps_count: number; grading: GradeResult | null; created_at: string
 }
-/** 费曼追问：首次批改时生成并存入台账，仅服务端使用（不对用户展示原文） */
 export interface FeynmanProbeRec {
   probe_id: string; owner_id: string; grade_task_id: string; question_id: string | null
   probe_text: string; target_error: string; key_idea: string; difficulty: 1 | 2 | 3
@@ -86,16 +80,27 @@ export interface FeynmanProbeRec {
 }
 
 type GradeFilter = { labels?: string[]; overall?: string; limit?: number; offset?: number }
-const tables = ['users', 'images', 'tasks', 'recognitions', 'confirmations', 'locates', 'gradings', 'notes',
-  'review_schedules', 'review_attempts', 'feynman_sessions', 'feynman_rounds', 'review_states', 'pdf_records', 'batches', 'batch_candidates',
-  'copy_attempts', 'feynman_probes']
+const tableKeys: Record<string, string[]> = {
+  users: ['user_id'], images: ['image_id'], tasks: ['task_id'], recognitions: ['task_id'],
+  confirmations: ['confirm_id'], locates: ['confirm_id'], gradings: ['task_id'], notes: ['grade_task_id'],
+  review_schedules: ['grade_task_id'], review_attempts: ['attempt_id'], feynman_sessions: ['session_id'],
+  feynman_rounds: ['round_id'], review_states: ['owner_id', 'scope', 'target_id'], pdf_records: ['pdf_id'],
+  batches: ['batch_id'], batch_candidates: ['cand_id'], copy_attempts: ['copy_id'], feynman_probes: ['probe_id'],
+}
+const tables = Object.keys(tableKeys)
+function recordKey(table: string, row: any): string {
+  return JSON.stringify(tableKeys[table].map(key => row[key]))
+}
 class Repo {
   private data: any
+  private baseline: any
   private file: string
-  constructor(readonly directory: string) {
+  private committing: Promise<void> | undefined
+  constructor(readonly directory: string, private deferred = false) {
     ensureDirs(directory)
     this.file = path.join(directory, 'db.json')
     this.reload()
+    this.baseline = structuredClone(this.data)
   }
   reload() {
     let loaded: any = {}
@@ -108,7 +113,6 @@ class Repo {
       if (this.data[table] === undefined) this.data[table] = []
       if (!Array.isArray(this.data[table])) throw new ApiError(503, 'STORAGE_CORRUPT', '数据表格式错误，拒绝覆盖')
     }
-    // 兼容原追加日志；保留原文件，不替旧用户认领数据。
     const journal = path.join(this.directory, 'notes.journal')
     if (fs.existsSync(journal)) {
       for (const line of fs.readFileSync(journal, 'utf8').split('\n').filter(Boolean)) {
@@ -120,7 +124,7 @@ class Repo {
           const note = { grade_task_id: e.grade_task_id, owner_id: e.owner_id, note: e.note, updated_at: e.at }
           if (existing) Object.assign(existing, note)
           else this.data.notes.push(note)
-        } catch { /* 保留损坏日志行原件 */ }
+        } catch { /* 保留原日志，不认领旧账号记录 */ }
       }
     }
   }
@@ -138,8 +142,11 @@ class Repo {
   }
   private tx<T>(run: () => T): T {
     const before = structuredClone(this.data)
-    try { const result = run(); this.save(); return result }
-    catch (error) { this.data = before; throw error }
+    try {
+      const result = run()
+      if (!this.deferred) this.save()
+      return result
+    } catch (error) { this.data = before; throw error }
   }
   private byId(table: string, key: string, id: string): any { return this.data[table].find((r: any) => r[key] === id) }
   private put(table: string, key: string, rec: any) {
@@ -153,8 +160,48 @@ class Repo {
     const row = this.byId(table, key, id)
     if (row) this.tx(() => Object.assign(row, patch))
   }
-  async settle(): Promise<void> { /* 写操作在返回前已原子落盘 */ }
-  close() { /* 没有延迟写入、定时任务或常驻锁 */ }
+  async settle(): Promise<void> {
+    if (!this.deferred) return
+    if (this.committing) return this.committing
+    this.committing = this.commit()
+    try { await this.committing }
+    finally { this.committing = undefined }
+  }
+  private async commit(): Promise<void> {
+    const desired = structuredClone(this.data)
+    const changes: { table: string; key: string; before: any; after: any }[] = []
+    for (const table of tables) {
+      const before = new Map<string, any>(this.baseline[table].map((row: any) => [recordKey(table, row), row]))
+      const after = new Map<string, any>(desired[table].map((row: any) => [recordKey(table, row), row]))
+      for (const key of new Set([...before.keys(), ...after.keys()])) {
+        if (!isDeepStrictEqual(before.get(key), after.get(key))) {
+          changes.push({ table, key, before: before.get(key), after: after.get(key) })
+        }
+      }
+    }
+    if (!changes.length) return
+    // 锁内只有本地读取、冲突检查、合并与原子落盘。
+    await runtime.withStoreWriteLock(this.directory, async () => {
+      const latest = new Repo(this.directory)
+      for (const change of changes) {
+        const current = latest.data[change.table].find((row: any) => recordKey(change.table, row) === change.key)
+        if (!isDeepStrictEqual(current, change.before) && !isDeepStrictEqual(current, change.after)) {
+          throw new ApiError(409, 'STORAGE_CONFLICT', '该记录已被另一个操作更新，请重新打开后重试')
+        }
+      }
+      for (const change of changes) {
+        const rows = latest.data[change.table]
+        const index = rows.findIndex((row: any) => recordKey(change.table, row) === change.key)
+        if (change.after === undefined) {
+          if (index >= 0) rows.splice(index, 1)
+        } else if (index >= 0) rows[index] = structuredClone(change.after)
+        else rows.push(structuredClone(change.after))
+      }
+      latest.save()
+    })
+    this.baseline = desired
+  }
+  close() { /* 请求内提交，无后台任务或常驻锁 */ }
   seedDemoUser(): UserRec {
     return this.findUserByEmail('demo@cuoti.local') ?? this.createUser({ email: 'demo@cuoti.local', display_name: '演示同学', password: 'demo1234', user_id: 'u_demo' })
   }
@@ -187,10 +234,7 @@ class Repo {
   }
   setImageExamFlag(id: string, owner: string, flag: boolean) { if (this.getImageOwned(id, owner)) this.patch('images', 'image_id', id, { is_exam_question: flag }) }
   upsertTask(task: TaskState) { this.put('tasks', 'task_id', task) }
-  upsertTaskProgress(task: TaskState) {
-    const row = this.byId('tasks', 'task_id', task.task_id)
-    if (row) Object.assign(row, task)
-  }
+  upsertTaskProgress(task: TaskState) { const row = this.byId('tasks', 'task_id', task.task_id); if (row) Object.assign(row, task) }
   getTask(id: string): TaskState | undefined { const r = this.byId('tasks', 'task_id', id); return r ? { ...r } : undefined }
   insertRecognition(rec: RecognitionRec) { this.put('recognitions', 'task_id', rec) }
   getRecognition(id: string): RecognitionRec | undefined { return this.byId('recognitions', 'task_id', id) }
@@ -206,7 +250,6 @@ class Repo {
       method: r.method, stem_snippet: stemSnippet, source_type: r.provenance.source_type })
   }
   private filteredGradings(owner: string, opts: GradeFilter = {}): any[] {
-    // 复制错题是同一题的一次补做，不新增台账卡片（只在详情页的补做记录里出现）
     return this.data.gradings.filter((r: any) => r.owner_id === owner && (r.source ?? 'ocr') !== 'copy')
       .filter((r: any) => !opts.labels?.length || opts.labels.includes(r.primary_label))
       .filter((r: any) => !opts.overall || opts.overall === r.overall)
@@ -241,8 +284,7 @@ class Repo {
   }
   getSchedule(id: string): ReviewScheduleRec | undefined { return this.byId('review_schedules', 'grade_task_id', id) }
   listSchedules(owner: string): ReviewScheduleRec[] {
-    return this.data.review_schedules.filter((r: ReviewScheduleRec) => r.owner_id === owner)
-      .sort((a: ReviewScheduleRec, b: ReviewScheduleRec) => a.due_at.localeCompare(b.due_at))
+    return this.data.review_schedules.filter((r: ReviewScheduleRec) => r.owner_id === owner).sort((a: ReviewScheduleRec, b: ReviewScheduleRec) => a.due_at.localeCompare(b.due_at))
   }
   listDueSchedules(owner: string, before: string): ReviewScheduleRec[] {
     return this.data.review_schedules.filter((r: ReviewScheduleRec) => r.owner_id === owner && r.due_at <= before && r.status !== 'paused')
@@ -256,15 +298,13 @@ class Repo {
   }
   insertAttempt(rec: ReviewAttemptRec) { this.tx(() => this.data.review_attempts.push({ ...rec })) }
   listAttempts(owner: string, id: string): ReviewAttemptRec[] {
-    return this.data.review_attempts.filter((r: ReviewAttemptRec) => r.owner_id === owner && r.grade_task_id === id)
-      .sort((a: ReviewAttemptRec, b: ReviewAttemptRec) => b.created_at.localeCompare(a.created_at))
+    return this.data.review_attempts.filter((r: ReviewAttemptRec) => r.owner_id === owner && r.grade_task_id === id).sort((a: ReviewAttemptRec, b: ReviewAttemptRec) => b.created_at.localeCompare(a.created_at))
   }
   insertSession(rec: FeynmanSessionRec) { this.tx(() => this.data.feynman_sessions.push({ ...rec })) }
   updateSession(id: string, patch: Partial<FeynmanSessionRec>) { this.patch('feynman_sessions', 'session_id', id, patch) }
   getSession(id: string): FeynmanSessionRec | undefined { return this.byId('feynman_sessions', 'session_id', id) }
   listSessions(owner: string, id?: string): FeynmanSessionRec[] {
-    const rows = this.data.feynman_sessions.filter((r: FeynmanSessionRec) => r.owner_id === owner && (!id || r.grade_task_id === id))
-      .sort((a: FeynmanSessionRec, b: FeynmanSessionRec) => b.created_at.localeCompare(a.created_at))
+    const rows = this.data.feynman_sessions.filter((r: FeynmanSessionRec) => r.owner_id === owner && (!id || r.grade_task_id === id)).sort((a: FeynmanSessionRec, b: FeynmanSessionRec) => b.created_at.localeCompare(a.created_at))
     return id ? rows : rows.slice(0, 100)
   }
   insertRound(rec: FeynmanRoundRec) { this.tx(() => this.data.feynman_rounds.push({ ...rec })) }
@@ -282,8 +322,7 @@ class Repo {
   insertPdf(rec: PdfRecordRec) { this.put('pdf_records', 'pdf_id', rec) }
   getPdf(id: string, owner: string): PdfRecordRec | undefined { return this.data.pdf_records.find((r: PdfRecordRec) => r.pdf_id === id && r.owner_id === owner) }
   findPdfByHash(owner: string, hash: string): PdfRecordRec | undefined {
-    return this.data.pdf_records.filter((r: PdfRecordRec) => r.owner_id === owner && r.content_hash === hash && r.status === 'ok')
-      .sort((a: PdfRecordRec, b: PdfRecordRec) => b.generated_at.localeCompare(a.generated_at))[0]
+    return this.data.pdf_records.filter((r: PdfRecordRec) => r.owner_id === owner && r.content_hash === hash && r.status === 'ok').sort((a: PdfRecordRec, b: PdfRecordRec) => b.generated_at.localeCompare(a.generated_at))[0]
   }
   listPdfs(owner: string): PdfRecordRec[] { return this.data.pdf_records.filter((r: PdfRecordRec) => r.owner_id === owner).sort((a: PdfRecordRec, b: PdfRecordRec) => b.generated_at.localeCompare(a.generated_at)).slice(0, 50) }
   insertBatch(rec: BatchRec) { this.tx(() => this.data.batches.push({ ...rec })) }
@@ -295,56 +334,32 @@ class Repo {
     const row = this.byId('batch_candidates', 'cand_id', id)
     if (row) this.patch('batch_candidates', 'cand_id', id, { state: patch.state ?? row.state, question_id: patch.question_id ?? row.question_id })
   }
-  insertCopyAttempt(rec: CopyAttemptRec) {
-    this.tx(() => {
-      const i = this.data.copy_attempts.findIndex((r: CopyAttemptRec) => r.copy_id === rec.copy_id)
-      if (i >= 0) this.data.copy_attempts[i] = { ...rec }
-      else this.data.copy_attempts.push({ ...rec })
-    })
-  }
+  insertCopyAttempt(rec: CopyAttemptRec) { this.put('copy_attempts', 'copy_id', rec) }
   getCopyAttempt(id: string): CopyAttemptRec | undefined { return this.byId('copy_attempts', 'copy_id', id) }
   listCopyAttempts(owner: string, gradeTaskId: string): CopyAttemptRec[] {
-    return this.data.copy_attempts
-      .filter((r: CopyAttemptRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId)
-      .sort((a: CopyAttemptRec, b: CopyAttemptRec) => b.created_at.localeCompare(a.created_at))
+    return this.data.copy_attempts.filter((r: CopyAttemptRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId).sort((a: CopyAttemptRec, b: CopyAttemptRec) => b.created_at.localeCompare(a.created_at))
   }
   insertProbe(rec: FeynmanProbeRec) { this.tx(() => this.data.feynman_probes.push({ ...rec })) }
   listProbes(owner: string, gradeTaskId: string): FeynmanProbeRec[] {
-    return this.data.feynman_probes
-      .filter((r: FeynmanProbeRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId)
-      .sort((a: FeynmanProbeRec, b: FeynmanProbeRec) => a.created_at.localeCompare(b.created_at))
+    return this.data.feynman_probes.filter((r: FeynmanProbeRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId).sort((a: FeynmanProbeRec, b: FeynmanProbeRec) => b.created_at.localeCompare(a.created_at))
   }
-  hasProbes(owner: string, gradeTaskId: string): boolean {
-    return this.data.feynman_probes.some((r: FeynmanProbeRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId)
-  }
+  hasProbes(owner: string, gradeTaskId: string): boolean { return this.data.feynman_probes.some((r: FeynmanProbeRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId) }
 }
 
-const repositories = new Map<string, Repo>()
 const activeRepository = new AsyncLocalStorage<Repo>()
 export async function withRepository<T>(directory: string, run: () => Promise<T>): Promise<T> {
-  let store = repositories.get(directory)
-  if (!store) {
-    store = new Repo(directory)
-    repositories.set(directory, store)
-  } else store.reload()
-  // 调用方必须持有该目录的 SDK 写锁；重新读取避免跨进程使用旧快照。
-  try { return await activeRepository.run(store, run) }
-  finally {
-    if (repositories.size > 32) repositories.delete(directory)
-  }
+  const store = await runtime.withStoreWriteLock(directory, async () => new Repo(directory, true))
+  return activeRepository.run(store, async () => {
+    try { return await run() }
+    finally { await store.settle(); store.close() }
+  })
 }
-export function closeRepositories() {
-  for (const store of repositories.values()) store.close()
-  repositories.clear()
-}
-// 原独立数据工具仍可显式配置 DATA_DIR；宿主进程绝不回退到这个目录。
+export function closeRepositories() { utilityRepository?.close(); utilityRepository = undefined }
 let utilityRepository: Repo | undefined
 function selectedRepository(): Repo {
   const active = activeRepository.getStore()
   if (active) return active
-  if (lessonRequests.getStore() || process.env.RDFZ_APPLICATION_TOKEN) {
-    throw new ApiError(403, 'DATA_SCOPE_REQUIRED', '数据操作缺少有效作用域')
-  }
+  if (lessonRequests.getStore() || process.env.RDFZ_APPLICATION_TOKEN) throw new ApiError(403, 'DATA_SCOPE_REQUIRED', '数据操作缺少有效作用域')
   if (!process.env.DATA_DIR) throw new Error('独立数据工具必须显式设置 DATA_DIR')
   return utilityRepository ??= new Repo(path.resolve(APP_ROOT, process.env.DATA_DIR))
 }
