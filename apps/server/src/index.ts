@@ -1,5 +1,5 @@
 import { buildApp } from './app'
-import { runtime, lessonRequests } from './host'
+import { runtime, lessonRequests, currentDataRoot } from './host'
 import { withRepository, closeRepositories } from './store/db'
 import { requireUser } from './auth'
 import { ApiError } from './lib/errors'
@@ -45,18 +45,12 @@ runtime.startLessonApplication(async (input) => lessonRequests.run(input, async 
       input.request.headers.forEach((value, name) => {
         if (!['host', 'content-length', 'authorization'].includes(name)) headers[name] = value
       })
-      // fastify 4.29 的 inject 重载会把返回类型解析成「回调链 & Promise」的交叉类型，
-      // 这里按 light-my-request 的实际返回结构断言一次，避免 statusCode/rawPayload 丢失类型。
-      const result = (await app.inject({
+      const result = await app.inject({
         method: input.request.method as never,
         url: pathname + new URL(input.request.url).search,
         headers,
         payload: await readBody(input.request),
-      })) as unknown as {
-        statusCode: number
-        headers: Record<string, string | string[] | undefined>
-        rawPayload: Buffer
-      }
+      })
       input.request.signal.throwIfAborted()
       const responseHeaders = new Headers()
       for (const [name, value] of Object.entries(result.headers)) {
@@ -73,9 +67,8 @@ runtime.startLessonApplication(async (input) => lessonRequests.run(input, async 
     }
     if (input.request.method === 'GET' && publicGets.has(pathname)) return await dispatch()
     requireUser()
-    const root = input.context.dataScope!.dataRoot
-    // 文件、数据库及模型工作均在同一个有效请求和作用域内；健康检查不经过这里。
-    return await runtime.withStoreWriteLock(root, () => withRepository(root, dispatch))
+    // 仅快照读取和提交进入存储锁，模型及其他耗时操作始终在锁外。
+    return await withRepository(currentDataRoot(), dispatch)
   } catch (error) {
     if (error instanceof ApiError) return json({ error: { code: error.code, message: error.message, hint: error.hint ?? null } }, error.status)
     if (input.request.signal.aborted) return json({ error: { code: 'CANCELLED', message: '请求已取消' } }, 499)
