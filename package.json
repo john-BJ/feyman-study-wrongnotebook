@@ -30,6 +30,7 @@
     "test:full": "tsx scripts/qa-full-loop.ts",
     "test:bench": "tsx scripts/bench-store.ts",
     "preview:mock": "node scripts/preview-mock.mjs",
+    "test:login:fallback": "node scripts/qa-login-fallback.mjs",
     "test:identity": "tsx scripts/qa-identity.ts",
     "test:identity:host": "tsx scripts/qa-identity-host.ts",
     "test:bank:host": "tsx scripts/qa-bank-host.ts",

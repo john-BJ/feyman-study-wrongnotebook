@@ -1,20 +1,41 @@
 import { useRef, useState } from 'react'
 import { restoreSession, type PublicUser } from '../lib/api'
-import { requestPlatformLogin } from '../lib/identity'
+import { platformLoginSupport, requestPlatformLogin } from '../lib/identity'
 import { Banner, Spinner } from '../components/ui'
 
 export function LoginView({ onAuthed }: { onAuthed: (user: PublicUser) => void }) {
   const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const pending = useRef(false)
   async function login() {
     if (pending.current) return
     pending.current = true
     setBusy(true)
+    setNotice(null)
     try {
       const user = await restoreSession()
-      if (user) onAuthed(user)
-      else requestPlatformLogin()
-    } finally { pending.current = false; setBusy(false) }
+      if (user) {
+        onAuthed(user)
+        return
+      }
+      const support = await platformLoginSupport()
+      if (support === 'not-embedded') {
+        setNotice('未检测到 rdfz.ai 课件宿主页面。请从 rdfz.ai 的互动网页页面打开本应用后再点击「学生登录」。')
+        return
+      }
+      if (support === 'missing-student-entry') {
+        setNotice(
+          '当前互动网页在 rdfz.ai 尚未接入学生身份（未开启学生入口），点击登录不会弹出身份选择框。请课件作者在 rdfz.ai 工作台为本互动网页完成学生设置/学生身份接入，然后刷新本页重试。',
+        )
+        return
+      }
+      if (!requestPlatformLogin()) {
+        setNotice('当前页面不在可登录的宿主环境中，无法打开身份选择框。请刷新或从 rdfz.ai 重新进入本互动网页。')
+      }
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
   }
   return <div className="auth-layout">
     <section className="panel auth-panel">
@@ -25,6 +46,7 @@ export function LoginView({ onAuthed }: { onAuthed: (user: PublicUser) => void }
         {busy && <Spinner />} 学生登录
       </button>
       <Banner tone="info">关闭身份选择框后仍可留在本页，之后可再次点击登录。本机匿名草稿与服务端已登录记录分开保存，不自动认领；请先登录再上传、识别或保存成绩。旧课件账号的数据不会按姓名或邮箱自动迁入。</Banner>
+      {notice && <Banner tone="warn">{notice}</Banner>}
     </section>
     <aside className="auth-side">
       <h2>一道错题，四步走完</h2>
