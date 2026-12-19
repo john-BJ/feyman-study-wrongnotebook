@@ -4,6 +4,7 @@ import 'katex/dist/katex.min.css'
 import './styles/tokens.css'
 import './styles/app.css'
 import './styles/breakpoints.css'
+import './styles/theme.css'
 import PlatformRoot from './PlatformRoot'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

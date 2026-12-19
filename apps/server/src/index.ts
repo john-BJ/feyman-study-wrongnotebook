@@ -69,8 +69,7 @@ runtime.startLessonApplication(async (input) => lessonRequests.run(input, async 
     requireUser()
     const root = input.context.dataScope?.dataRoot
     if (!root) throw new ApiError(403, 'DATA_SCOPE_REQUIRED', '数据操作缺少有效作用域')
-    // 请求快照不持有目录写锁；模型、附件处理及 PDF 渲染均在锁外。
-    // withRepository 在返回前短暂加锁，将本请求变更合并到最新文件。
+    // withRepository 只在读取快照和合并落盘时获取写锁；业务与模型调用在锁外运行。
     return await withRepository(root, dispatch)
   } catch (error) {
     if (error instanceof ApiError) return json({ error: { code: error.code, message: error.message, hint: error.hint ?? null } }, error.status)

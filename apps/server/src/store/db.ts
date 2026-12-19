@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { APP_ROOT, ensureDirs } from '../env'
-import { lessonRequests, runtime } from '../host'
+import { lessonRequests, runtime, currentRequest } from '../host'
 import { ApiError } from '../lib/errors'
 import type { ConfirmedSolution, GradeResult, LocateResult, RecognizeResult, TaskState } from '../types'
 
@@ -89,45 +89,26 @@ const tableKeys: Record<string, string[]> = {
 }
 const tables = Object.keys(tableKeys)
 function rowKey(table: string, row: any): string {
-  return JSON.stringify(tableKeys[table].map(key => row[key]))
-}
-function conflict(): never {
-  throw new ApiError(409, 'STORAGE_CONFLICT', '记录已被另一请求更新，请重新打开后再操作', '本次写回没有覆盖其他请求的记录')
-}
-function assertUnique(rows: any[], key: (row: any) => string | null) {
-  const seen = new Set<string>()
-  for (const row of rows) {
-    const value = key(row)
-    if (value === null) continue
-    if (seen.has(value)) conflict()
-    seen.add(value)
+  const values = tableKeys[table].map(key => row[key])
+  if (values.some(value => typeof value !== 'string' || !value)) {
+    throw new ApiError(503, 'STORAGE_CORRUPT', '记录主键无效，拒绝覆盖')
   }
+  return JSON.stringify(values)
 }
-// 只比较本次新增项涉及的业务唯一键，避免旧数据中的历史重复阻碍无关写入。
-function checkNewRows(table: string, before: Map<string, any>, local: any[], latest: any[]) {
-  const added = local.filter(row => !before.has(rowKey(table, row)))
-  if (!added.length) return
-  const key = table === 'confirmations' ? (row: any) => JSON.stringify([row.task_id, row.version])
-    : table === 'gradings' ? (row: any) => row.source === 'copy' ? null : JSON.stringify([row.owner_id, row.confirm_id])
-    : table === 'review_attempts' ? (row: any) => row.confirm_id == null ? null : JSON.stringify([row.owner_id, row.grade_task_id, row.confirm_id])
-    : table === 'feynman_rounds' ? (row: any) => JSON.stringify([row.session_id, row.idx])
-    : null
-  if (!key) return
-  const newKeys = new Set<string>(added.map(key).filter((value): value is string => value !== null))
-  const affected = latest.filter(row => {
-    const value = key(row)
-    return value !== null && newKeys.has(value)
-  })
-  assertUnique(affected, key)
+function indexed(table: string, rows: any[]): Map<string, any> {
+  const result = new Map<string, any>()
+  for (const row of rows) {
+    const key = rowKey(table, row)
+    if (result.has(key)) throw new ApiError(503, 'STORAGE_CORRUPT', '记录主键重复，拒绝覆盖')
+    result.set(key, row)
+  }
+  return result
 }
-
 class Repo {
   private data: any
   private baseline: any
   private file: string
-  private commitFailed = false
-  private pendingCommit: Promise<void> | undefined
-  constructor(readonly directory: string, private readonly deferred = false) {
+  constructor(readonly directory: string, private readonly staged = false) {
     ensureDirs(directory)
     this.file = path.join(directory, 'db.json')
     this.reload()
@@ -155,11 +136,12 @@ class Repo {
           const note = { grade_task_id: e.grade_task_id, owner_id: e.owner_id, note: e.note, updated_at: e.at }
           if (existing) Object.assign(existing, note)
           else this.data.notes.push(note)
-        } catch { /* 保留原日志 */ }
+        } catch { /* 保留损坏日志原件 */ }
       }
     }
   }
   private save() {
+    if (this.staged) return
     const tmp = this.file + '.' + crypto.randomUUID() + '.tmp'
     try {
       const fd = fs.openSync(tmp, 'wx')
@@ -171,14 +153,36 @@ class Repo {
       throw new ApiError(503, 'STORAGE_BUSY', '存储写入失败，请稍后重试')
     } finally { fs.rmSync(tmp, { force: true }) }
   }
+  // 调用者必须已持有 SDK 短写锁。逐条比较原快照，合并到刚读取的最新数据。
+  commit() {
+    const latest = new Repo(this.directory)
+    let changed = false
+    for (const table of tables) {
+      const before = indexed(table, this.baseline[table])
+      const after = indexed(table, this.data[table])
+      const current = indexed(table, latest.data[table])
+      for (const key of new Set([...before.keys(), ...after.keys()])) {
+        const oldRow = before.get(key)
+        const nextRow = after.get(key)
+        if (isDeepStrictEqual(oldRow, nextRow)) continue
+        const currentRow = current.get(key)
+        if (isDeepStrictEqual(currentRow, nextRow)) continue
+        if (!isDeepStrictEqual(currentRow, oldRow)) {
+          throw new ApiError(409, 'STORAGE_CONFLICT', '同一记录已被其他操作更新，请重新读取后再操作')
+        }
+        if (nextRow === undefined) current.delete(key)
+        else current.set(key, structuredClone(nextRow))
+        changed = true
+      }
+      latest.data[table] = [...current.values()]
+    }
+    if (changed) latest.save()
+    this.baseline = structuredClone(this.data)
+  }
   private tx<T>(run: () => T): T {
     const before = structuredClone(this.data)
-    try {
-      const result = run()
-      // 平台业务请求仅修改自己的快照；独立数据工具保留立即落盘行为。
-      if (!this.deferred) this.save()
-      return result
-    } catch (error) { this.data = before; throw error }
+    try { const result = run(); this.save(); return result }
+    catch (error) { this.data = before; throw error }
   }
   private byId(table: string, key: string, id: string): any { return this.data[table].find((r: any) => r[key] === id) }
   private put(table: string, key: string, rec: any) {
@@ -192,54 +196,8 @@ class Repo {
     const row = this.byId(table, key, id)
     if (row) this.tx(() => Object.assign(row, patch))
   }
-  async settle(): Promise<void> {
-    if (!this.deferred || this.commitFailed) return
-    if (this.pendingCommit) return this.pendingCommit
-    const pending = this.commit()
-    this.pendingCommit = pending
-    try { await pending }
-    finally { this.pendingCommit = undefined }
-  }
-  private async commit(): Promise<void> {
-    if (isDeepStrictEqual(this.data, this.baseline)) return
-    const input = lessonRequests.getStore()
-    if (!input || input.context.dataScope?.dataRoot !== this.directory || !input.context.student) {
-      throw new ApiError(403, 'DATA_SCOPE_REQUIRED', '数据写回缺少当前请求作用域')
-    }
-    try {
-      input.request.signal.throwIfAborted()
-      await runtime.withStoreWriteLock(this.directory, async () => {
-        input.request.signal.throwIfAborted()
-        // 此回调只有同步本地文件操作，不调用模型、网络或业务处理函数。
-        const latest = new Repo(this.directory)
-        const merged = structuredClone(latest.data)
-        for (const table of tables) {
-          const before = new Map<string, any>(this.baseline[table].map((row: any) => [rowKey(table, row), row]))
-          const local = new Map<string, any>(this.data[table].map((row: any) => [rowKey(table, row), row]))
-          const current = new Map<string, any>(latest.data[table].map((row: any) => [rowKey(table, row), row]))
-          for (const key of new Set([...before.keys(), ...local.keys()])) {
-            const previous = before.get(key)
-            const next = local.get(key)
-            if (isDeepStrictEqual(previous, next)) continue
-            // 相同记录已变化时拒绝整次提交，避免旧模型结果覆盖新答案或复习状态。
-            if (!isDeepStrictEqual(current.get(key), previous)) conflict()
-            if (next === undefined) current.delete(key)
-            else current.set(key, structuredClone(next))
-          }
-          merged[table] = [...current.values()]
-          checkNewRows(table, before, this.data[table], merged[table])
-        }
-        latest.data = merged
-        latest.save()
-        // 保留本请求已读取的快照与对象引用；后续提交只计算新产生的差量。
-        this.baseline = structuredClone(this.data)
-      })
-    } catch (error) {
-      this.commitFailed = true
-      throw error
-    }
-  }
-  close() { /* 无后台任务、延迟写入或常驻锁 */ }
+  async settle(): Promise<void> { /* 请求快照由 withRepository 在响应返回前统一合并落盘。 */ }
+  close() { /* 无后台写入或常驻锁。 */ }
   seedDemoUser(): UserRec {
     return this.findUserByEmail('demo@cuoti.local') ?? this.createUser({ email: 'demo@cuoti.local', display_name: '演示同学', password: 'demo1234', user_id: 'u_demo' })
   }
@@ -404,24 +362,28 @@ class Repo {
 
 const activeRepository = new AsyncLocalStorage<Repo>()
 export async function withRepository<T>(directory: string, run: () => Promise<T>): Promise<T> {
-  const input = lessonRequests.getStore()
-  if (!input?.context.student || input.context.dataScope?.dataRoot !== directory) {
-    throw new ApiError(403, 'DATA_SCOPE_REQUIRED', '数据操作缺少有效作用域')
-  }
-  input.request.signal.throwIfAborted()
-  // 快照仅属于当前请求；不缓存学生、教师或跨请求可变数据。
-  const store = new Repo(directory, true)
+  const request = currentRequest()
+  request.request.signal.throwIfAborted()
+  // 每个请求独占工作快照，避免模型等待期间另一请求 reload 覆盖内存。
+  const store = await runtime.withStoreWriteLock(directory, async () => {
+    request.request.signal.throwIfAborted()
+    return new Repo(directory, true)
+  })
   try {
-    return await activeRepository.run(store, async () => {
-      try { return await run() }
-      finally { await store.settle() }
+    const result = await activeRepository.run(store, run)
+    request.request.signal.throwIfAborted()
+    await runtime.withStoreWriteLock(directory, async () => {
+      request.request.signal.throwIfAborted()
+      store.commit()
     })
+    return result
   } finally { store.close() }
 }
 export function closeRepositories() {
   utilityRepository?.close()
   utilityRepository = undefined
 }
+// 独立数据工具保留原显式 DATA_DIR；宿主请求不得回退到工具目录。
 let utilityRepository: Repo | undefined
 function selectedRepository(): Repo {
   const active = activeRepository.getStore()

@@ -1,56 +1,50 @@
 <!-- RDFZ lesson integration -->
 # 本仓库的实际接入方式
 
-输入模式为 standalone；仓库当前版本已经是依赖宿主身份和平台模型的错题本服务，不包含可恢复的独立邮箱登录服务入口。本候选保留已有实现，使用 service 配方并声明 bridge=true、schoolData=true，以提供现有个人记录、附件和模型业务所需的身份及数据作用域。不引入新的账号系统、教师界面或外部供应商依赖。
+本次输入为 standalone；仓库原有运行入口已经依赖宿主身份、数据作用域和平台模型，没有可恢复的独立账号服务入口。本候选保留该既有服务模式，因此 recipe 声明 bridge=true、schoolData=true、useRuntime=true，不新增账号体系、教师界面或结果页面。个人错题、附件和模型业务仍须使用平台确认的学生身份。
 
-## 构建与冷启动
+## 构建、入口与冷启动
 
-实际教学入口为 apps/web/index.html，其中加载 apps/web/src/main.tsx，必须编译。仓库没有已提交的可直接浏览静态成品，不能采用免构建发布。
+教学入口 apps/web/index.html 引用未编译的 src/main.tsx，仓库没有已提交的可直接浏览静态成品。根 package.json 的 build 顺序为清理发布依赖、构建 web、构建 server，再运行 scripts/build-release.mjs 组装发布包。没有修改依赖声明、锁文件或构建脚本，也没有通过构建补丁改写业务源码。
 
-根 package.json 的 build 先清理旧发布目录，再调用前端 Vite 构建和服务端 TypeScript 构建，最后通过 scripts/build-release.mjs 组装发布目录。Vite 已优先使用 NEXT_PUBLIC_BASE_PATH。前端产物为 apps/web/dist，发布脚本还将公开样本复制进该目录。服务入口为 build/server/dist/index.js，其目录包含其余编译模块、声明 ESM 的 package.json、生产依赖、原生依赖、题库 assets/bank/questions.json 和官方 rdfz-runtime/server.cjs。发布脚本只复制已安装依赖，不修改依赖声明和锁文件，也不通过字符串替换改写业务代码。
+前端产物是 apps/web/dist。Vite 从 NEXT_PUBLIC_BASE_PATH 读取平台挂载基址。服务入口是 build/server/dist/index.js；其所在目录包含编译模块、ESM package.json、生产 node_modules、题库 assets/bank/questions.json 和官方 rdfz-runtime/server.cjs。平台将这些内容分别复制到 public 和 server，服务不能依赖源码目录。公开样本由发布脚本复制到前端 samples 目录。
 
-平台将前端目录复制到 public，将服务入口所在目录复制到 server。host.ts 优先加载入口目录内的 SDK。服务启动使用 startLessonApplication；无需另行监听。健康路径为 /api/health，在身份校验及数据初始化前返回，不读写学生数据、不获取存储锁、不调用模型。启动时只装配路由，不创建业务目录。
-
-## 学生登录和匿名教学
-
-apps/web/src/lib/identity.ts 的 requestPlatformLogin() 是现有主动登录入口。例如在用户点击处理函数中调用 requestPlatformLogin()，由当前 frameElement 派发 rdfz:lesson-identity。页面启动、刷新、读取会话、取消登录以及接收身份快照均不得调用它。LoginView 提供明确的「学生登录」按钮，并先确认已有服务端身份；没有身份时才打开一次宿主选择框。
-
-App 保留会话读取、flow.bootstrap、hash 导航及原有页面事件的启动顺序。匿名登录区域立即可操作，不再被整个页面的会话等待屏幕阻塞。知识脉络和题库可以匿名展开浏览，关闭登录框或会话失败后仍可浏览；个人台账、上传、批改、复习、费曼提交及附件访问仍须服务端确认学生身份。
-
-重新确认身份使用 apps/web/src/lib/api.ts 的 restoreSession()，读取课件服务端 api/auth/me。前端业务请求授权不能根据宿主消息里的 student 自行推定。identity.ts 在 React 启动及异步会话读取前安装 message 监听器，同时检查 event.source === window.parent、event.origin === location.origin。按身份字段值去重；首次快照、切换学生、班级或分组以及退出时中止旧请求、清理旧组件状态、重读服务端会话，重复快照不重置页面，不刷新 iframe。LoginView 也在异步会话返回后检查身份版本，防止旧响应重新打开登录框。
-
-本机匿名草稿与服务端登录记录分开保存，不自动认领；本候选不新增本地草稿存储，也不声称本地内容已同步。平台身份按 kind、schoolId、studentId 映射所有者，访客与正式学生分开。旧账号和旧数据保留，不按姓名、邮箱或学号自动认领。未来增加身份提交业务，必须在服务端逐请求校验 context.student 及资源所有权。
-
-## 挂载路径和页面导航
-
-identity.ts 的 lessonUrl() 从实际文档 URL 计算目录：无尾斜杠的挂载根按目录解析，index.html 使用其所在目录，保留教师和班级挂载前缀。API、样本及私有附件沿现有调用链使用该函数。页面间导航继续使用原 hash 路由，首页、台账、详情、复习、费曼和返回操作不改变文档目录。前端构建资源由 Vite 挂载基址处理。
+健康检查为 GET /api/health，在登录、存储初始化和模型调用之前返回，不创建业务目录、不获取业务写锁。官方 SDK 的令牌校验仍然有效。SDK 原件由平台提供，本候选不修改它。
 
 ## 教师入口与权限
 
-普通课件页 /lesson/<id>（含作者预览）只提供学生或匿名视图，不会注入 context.teacher。教师查看全班结果与判分必须从平台的「查看作答/结果」入口 /lesson/<id>/results 打开；选班后挂载 /_teacher/<classId>/，共享模式挂载 /_teacher/_shared/。请求和导航必须保留该前缀。class 模式要求学校已建班，并设置本课件使用班级。
+普通课件页 /lesson/<id>（含预览）只提供学生或匿名视图，不会注入 context.teacher。教师查看全班结果与判分必须从平台的「查看作答/结果」入口 /lesson/<id>/results 打开；平台按班选定后挂载 /_teacher/<classId>/，共享模式为 /_teacher/_shared/。请求和导航必须保留该前缀。class 模式要求学校已建班并设置本课件使用班级。
 
-当前仓库没有教师结果界面，本候选不创建后台或结果页面。已有题库管理令牌路由不作为平台教师入口，平台服务也不转发客户端 Authorization 来启用它们。今后需要启用教师业务时，必须显式接入当前请求 context.teacher，并把读写目录迁入该请求 dataScope，不能直接开放现有运维导入工具。严禁增加学号或手机号白名单、环境变量提权和学生端身份调试按钮。
+当前仓库没有教师查看全班作答或判分界面，本候选不虚构这些功能。原题库维护代码不等于教师结果后台，现有宿主业务入口不会接受其 Bearer 管理令牌，也不以环境变量或学生身份授予教师权限。后续若开放教师维护功能，必须先使用当前请求的 context.teacher 鉴权，并将维护数据移到对应 dataScope；不得直接开放原全局题库写入接口。严禁添加学号或手机号白名单、学生端身份调试按钮。
+
+## 学生登录、会话和数据边界
+
+页面启动不自动打开登录框。apps/web/src/lib/identity.ts 的 requestPlatformLogin() 只供用户点击登录、切换身份或明确的受保护提交操作调用。示例：按钮点击处理函数内调用 requestPlatformLogin()；该函数在当前 frameElement 派发 rdfz:lesson-identity。登录页保留明确的「学生登录」按钮，关闭宿主弹窗后保持页面稳定。
+
+初始身份和重新确认身份使用 apps/web/src/lib/api.ts 的 restoreSession()，读取课件自己的 api/auth/me；后端只依据当前请求的 context.student 返回会话。不能将消息携带的 student 直接作为业务授权。监听器在异步读取前安装，核验 event.source === window.parent 和 event.origin === location.origin，按身份字段值去重。首次快照同步会话，重复快照不重置页面；切换学生、班级、分组或退出时中止旧请求、清理旧状态并重新读取会话，保留 iframe，不刷新整个页面。读取会话或收到快照不得触发登录事件。
+
+本机匿名草稿和服务端已登录记录隔离，不自动认领，也不宣称本地记录已同步。旧账号数据及原目录保留；没有可信映射时，平台身份从空记录开始，不能按姓名或邮箱自动迁移。学生所有者使用 kind、schoolId 和 studentId 的稳定组合。新增按身份提交业务必须由服务端检查 context.student；教师权限单独检查 context.teacher，客户端传入的用户 ID 不能代替授权。
+
+API、附件和样本由实际文档 URL 推导课件挂载目录，兼容无尾斜杠挂载根、index.html 和教师前缀。现有导航使用 hash，保留文档挂载路径。平台入口不注册离线 Service Worker，避免缓存身份与服务响应。
 
 ## 存储与并发
 
-每个受保护请求由 index.ts 先确认学生，再把当前 context.dataScope.dataRoot 传入 withRepository。上传和私有附件的现有目录获取函数仍在请求内解析 dataRoot。列表、详情、任务、结果、复习、费曼及附件访问继续检查记录所有者；前端用户 ID、旧 JWT 或旧图片签名不能替代平台身份。
+身份确认后，每个业务请求从自己的 context.dataScope.dataRoot 获取目录。上传、附件下载、PDF 和个人记录仍沿原所有者校验；匿名请求不得进入个人数据路径。独立数据工具保留显式 DATA_DIR 行为，宿主请求不能回退到工具目录。
 
-store/db.ts 为每个请求创建独立快照，不复用跨请求可变 Repo，不缓存初始化请求的学生或教师。目录初始化是业务请求中的幂等本地操作，没有常驻任务或初始化身份缓存。模型和 PDF 等耗时步骤处理快照，不持有目录写锁。
+apps/server/src/store/db.ts 的 withRepository 为每个请求创建独立快照，不在模型等待期间共享可变 Repo。SDK withStoreWriteLock 只包裹初始本地快照读取以及最终短时间合并写入。业务处理、图片处理、PDF 渲染和模型调用均在写锁外运行。完成后重新读取最新记录，按表主键合并本次变化；无关记录的并发更新保留，同一记录已被其他请求修改时返回 STORAGE_CONFLICT，拒绝用旧快照覆盖。业务响应在合并落盘后才返回，现有任务与结果响应结构不变。请求取消或处理抛出异常时，不提交该请求尚未落盘的快照。
 
-原同步业务方法继续更新请求快照，既有 settle() 调用及请求返回前的收尾负责提交。提交阶段使用 runtime.withStoreWriteLock，只在锁内重读最新本地文件、比较本次差量、合并未冲突记录并原子落盘。同一记录在快照之后已被其他请求修改时返回 409 STORAGE_CONFLICT，不覆盖新记录；确认版本、普通批改、复习提交和费曼轮次的新增项另检查业务唯一键。不同学生、不同记录的变更保留。提交失败不在收尾中重复提交。请求取消后不提交迟到结果。独立数据工具只有显式配置 DATA_DIR 且没有宿主上下文时才使用原工具目录。
+当前实现没有响应后继续借用模型权限的后台任务，也没有常驻业务锁。任务归属在创建时由当前用户确定，执行和写回沿用同一有效请求及作用域，读取结果仍按当前请求重新鉴权。
 
-目录写锁仅保护短暂本地文件操作。严禁在 withStoreWriteLock 回调内执行 runtimeServices.chatCompletion、chatCompletionStream、lookupStudent、浏览器渲染或其他耗时网络调用。需要先读快照，在锁外调用模型，取得结果后再短暂加锁，按最新记录合并写回。
+## 平台模型及能力范围
 
-## 平台模型与任务
+真实调用入口是 gateway/live.ts，经 apps/server/src/host.ts 的 platformCompletion(messages, maxTokens, timeoutMs) 使用当前有效请求的 runtimeServices.chatCompletion，读取结果 content。保留 OCR、手写识别、解题、复习判定与费曼提示词及解析。模型由平台选择，无需配置 API Key，不指定供应商模型名与 temperature。图像结构为 {type:'image',image:{data,mimeType}}。匿名请求无模型权限，不能借用已结束请求的 runtimeServices。
 
-已有调用入口为 apps/server/src/host.ts 的 platformCompletion(messages, maxTokens, timeoutMs)。它从当前业务请求取得 runtimeServices，调用 runtimeServices.chatCompletion({ messages, maxTokens, timeoutMs, signal })，读取结果 content。图像格式为 { type: 'image', image: { data, mimeType } }。例如当前有效业务请求内调用 platformCompletion([{ role: 'user', content: '解释这一步推导' }])，返回文本内容。未来需要流式显示时，应在该请求中传入消息并消费 runtimeServices.chatCompletionStream，不能借用已经结束请求的服务对象。
+后续服务端业务也必须从当前 startLessonApplication 请求取得 runtimeServices，再调用 chatCompletion({messages,maxTokens,timeoutMs,signal}) 并读取 .content；流式业务使用当前请求的 chatCompletionStream。严禁在 withStoreWriteLock 写锁回调内执行模型调用、lookupStudent 或其他网络请求：先读快照，锁外完成模型或网络步骤，最后短时间加锁按最新记录合并写回。
 
-平台模型无需配置 API Key，不指定供应商模型名或 temperature；匿名请求没有模型权限。OCR、视觉识别、独立解题、复习核验和费曼提示词及输出解析沿用现有 gateway/live 实现，无供应商直连回退。任务仍在创建它的有效请求内处理并写回，原前端终态任务消费和历史任务鉴权读取不变，不把 runtimeServices 保存给后台使用。
+平台契约没有语音转写能力，仓库已有接入代码停用了录音入口和供应商 ASR；/api/asr 返回能力不可用。文字作答、评分和追问继续保留，不新增直连回退或 Key 表单。
 
-宿主没有语音转写接口，原接入已停用录音和 ASR 供应商调用，保留文字作答与追问；不恢复 Key 表单。PDF 沿用原渲染与 HTML 降级行为。平台入口不注册离线 Service Worker，以免缓存个人会话或业务响应。
+## 核对与验证状态
 
-## 本轮修复与验证范围
+本轮只读核对了 HTML、React 启动、Vite 基址、根构建脚本、服务发布布局、会话及身份监听、业务鉴权、作用域目录、模型网关、任务和存储调用关系。修复了原先 index.ts 用 SDK 写锁包住整个业务请求、导致模型在写锁内执行的问题。服务端响应结构保持一致，前端调用协议不变。
 
-上一候选构建在 store/db.ts 的唯一键检查处报告 TS2345：Set.has 收到了 string | null。本轮用显式类型谓词构造 Set<string>，并在查询集合前将键保存为局部变量、排除 null；保留复制补做及无确认记录不参与相应唯一键检查的业务语义，不使用类型断言。其他候选文件完整保留，适用于原始提交。
-
-本次只读核对了构建脚本、Vite 配置、服务入口与发布布局、存储实现、宿主接口及前端登录和身份同步入口。没有安装依赖、执行仓库脚本、运行构建、启动服务或运行测试；源码核对不代表已通过运行验证。完整候选的离线构建、发布产物冷启动及健康检查由平台验证。
+按照本次只读分析约束，未安装依赖、执行仓库脚本、运行构建、启动服务或运行测试。冷启动、构建及健康检查结果以平台对完整候选的实际验证为准。

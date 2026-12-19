@@ -2,11 +2,11 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.4.5-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.5.8-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.4.5**（rdfz.ai 互动课件集成版；业务能力与独立站 `v0.4.4` 对齐，本版完成可托管接入与本地自检）
+**当前版本：V0.5.8**（上游同步版：代码与来源仓库 `john-BJ/feynman-study-wrongnotebook-main` 保持一致，包含 v0.5.0 体验重构与 2026-12-18 宿主接入更新）
 
 > **这是集成仓，不是独立站。** 本仓库面向 rdfz.ai 课件运行时：
 > 身份由宿主注入（`sessionUser`），没有邮箱登录、注册与自建令牌，
@@ -15,6 +15,21 @@
 > （见 [docs/identity-provider.md](docs/identity-provider.md)）。
 
 面向高中理科错题的 Web 应用。核心不是"给答案"，而是把一道错题拆成可追溯的步骤，定位**第一处偏离标准解的步骤**，再通过间隔复习与费曼式重讲验证是否真的掌握。
+
+## V0.5.8 同步说明（2026-12-19）
+
+- **同步来源**：`john-BJ/feynman-study-wrongnotebook-main` 仓库 `main` 分支（提交 `802864a`），本仓库代码树与该仓库保持一致。
+- **同步内容**：v0.5.0 体验重构（拍题录入一次确认自动识别、智能框选与照片质检、统一识别进度页、全站视觉刷新）与 2026-12-18 宿主接入更新（`store/db.ts` 请求快照合并写回、`AGENTS.md` 接入说明、`LoginView.tsx` 等）。
+- **新增文件**：`apps/web/src/components/Icons.tsx`、`apps/web/src/styles/theme.css`、`scripts/preview-mock.mjs`、`docs/analysis/` 与 `docs/optimization/` 下 3 篇文档、`docs/screenshots/v05-*.png` 12 张截图。
+- **版本标记**：`package.json`、`apps/server/package.json`、`apps/web/package.json` 由 `0.5.0` 更新为 `0.5.8`；同时清理了根 `package.json` 中重复的 `preview:mock` 脚本键。
+- 完整变更清单见 [CHANGELOG.md](CHANGELOG.md) 的 `[0.5.8]` 条目。
+
+## v0.5 体验升级（2026-12-16）
+
+- **拍题录入**：选图 → 自动智能框选 + 照片质检 → 点「识别这道题」→ 自动上传并识别 → 回显确认。取消识别前的二次点击与中间预览卡；失败保留照片，一键重试。
+- **视觉刷新**：暖纸墨色设计变量重定、统一圆角/阴影/焦点态；桌面胶囊导航 + 手机底部标签栏；首页改为「拍照录入 / 从相册选择」双入口拍题卡与紧凑样本区。
+- **文档**：[现状分析](docs/analysis/2026-12-16-app-analysis.md) · [拍题录入流程优化说明](docs/optimization/2026-12-16-capture-flow-optimization.md) · [v0.5.0 修改总结](docs/optimization/2026-12-16-v0.5.0-changes.md)
+- **离线预览**：`pnpm --filter @cuoti/web build && pnpm run preview:mock` → <http://127.0.0.1:8790>（无需宿主与模型密钥；`PREVIEW_DELAY_MS=3000` 可观察识别进度页）。
 
 ## 项目简介
 
