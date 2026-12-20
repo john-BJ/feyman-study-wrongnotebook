@@ -170,6 +170,7 @@ export interface TaskState {
 
 export interface Meta {
   mode: { mode: string; provider: string; models: Record<string, string> }
+  auth_mode?: 'platform' | 'local+platform'
   is_mock: boolean
   error_labels: ErrorLabel[]
   samples: { sample_id: string; title: string; tag: string; image_url: string; question_id: string | null }[]
