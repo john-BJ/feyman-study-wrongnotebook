@@ -142,11 +142,17 @@ async function runScenario(mode, openUrl, clickLabel = '学生登录') {
   let frame = null
   for (const f of page.frames()) {
     try {
-      if (await f.evaluate(() => document.body.innerText.includes('学生登录'))) { frame = f; break }
+      if (await f.evaluate(() => document.body.innerText.includes('使用 rdfz.ai 学生身份登录'))) { frame = f; break }
     } catch {}
   }
-  if (!frame) throw new Error('未找到登录按钮所在 frame')
-  await frame.click('button.btn-primary')
+  if (!frame) throw new Error('未找到平台登录按钮所在 frame')
+  const clicked = await frame.evaluate(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('使用 rdfz.ai 学生身份登录'))
+    if (!btn) return false
+    btn.click()
+    return true
+  })
+  if (!clicked) throw new Error('未找到平台登录按钮')
   await new Promise((r) => setTimeout(r, mode === 'ready' ? 1200 : 400))
   const afterFrame = page.frames().find((f) => f.url().includes(`/lesson-app/${LESSON_ID}`)) ?? frame
   const text = await afterFrame.evaluate(() => document.body.innerText).catch(() => '')

@@ -2,6 +2,40 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布] - 2026-12-20
+
+> 本条目对应工作区未发布改动，版本号暂保持 `0.5.8` 不变；合并/发布时再确定版本号。
+
+### 修复：模型连接自检（平台探活）
+
+- **探活预算**：`apps/server/src/gateway/index.ts` 的 `healthCheck()` 调用宿主 `platformCompletion` 时 `maxTokens` 由 `1` 改为 `64`。宿主模型默认开启思考，1 token 会被思考 token 耗尽导致 `content` 为空（`MODEL_EMPTY_OUTPUT`），此前会把正常可用的平台模型误报为失败。
+- **并发共享探活**：未配置直连的四个主通道共享同一个探活 Promise，只发一次请求，修复并发下部分通道提前读到未完成的 `platformError` 而误报连通的问题。
+- **错误分类**：`401/403`、`UNAUTHORIZED` 等未登录/无学生身份错误单独标记为 `status: "unauthenticated"` 并提示先完成学生登录；模型空内容/请求异常仍为 `failed` 并给出对应说明，不再统一吞成“宿主模型请求失败”。
+- **就绪判定与前端**：`live_ready` 不再被未配置的可选 ASR 通道拖红（`unconfigured` 不阻断）；设置面板区分“未登录/连接失败/未配置”，探活说明更新为“最多 64 token 的简短消息”。
+- **OCR 说明**：补充宿主多模态模型可直接读图转写题干和公式、但不返回 bbox/逐块置信度，会产生降级提示而不影响主流程。
+
+### 新增：本地账号与身份模式
+
+- 新增 `apps/server/src/local-auth.ts`：首次登录（`POST /api/auth/first-login`）原子占位账号并设置密码（scrypt 加盐），已存在账号走 `POST /api/auth/login`；`POST /api/auth/account/check` 检测账号状态，`POST /api/auth/logout` 递增 `token_version` 吊销旧令牌，`GET /api/auth/me` 返回身份与来源。
+- 账号 2–32 位（中文/字母/数字/`_ . @ -`），密码 6–72 位；本地账号数据与账号存储隔离在 `<LOCAL_DATA_ROOT>/users/<user_id>`，兼容宿主 `sessionUser()`；`AUTH_MODE=platform` 时停用本地账号并返回 `410 HOST_IDENTITY_REQUIRED`（对齐平台接入 PR）。
+- 登录页改为账号输入与首次登录/密码登录流程，设置面板新增 API 密钥管理、模型连接测试与本地数据导出。
+
+### 新增：统一模型网关与外部 API（`/v1`）
+
+- 将 `model-providers.ts` 重构为兼容门面，新增 `apps/server/src/modules/model-gateway/`（别名/角色/目标链注册表、OpenAI 兼容与硅基 ASR 适配器、重试、熔断、探活缓存与用量审计），支持 `MODEL_MODE=auto|direct|platform`（旧 `DIRECT_MODELS=0` 等价 `platform`）；默认/未配置直连时走宿主 `runtimeServices.chatCompletion`，可选直连也不把密钥下发客户端。
+- 新增 API Key 管理：`apps/server/src/api-keys.ts` 与 `routes/keys.ts`，`GET/POST /api/keys`、`DELETE /api/keys/:key_id`；明文只在创建时返回一次，服务端只保存哈希与前缀；支持 scope（`chat`/`ocr`/`asr`/`usage:read`）、模型白名单、有效期、rpm/tpm/daily token 配额。
+- 新增 OpenAI 兼容 `/v1` 路由（`/v1/models`、`/v1/chat/completions` 含 SSE 流式、`/v1/ocr`、`/v1/audio/transcriptions`、`/v1/usage`）和独立入口 `apps/server/src/api-server.ts`（`pnpm run start:api`，默认 `127.0.0.1:8788`，仅暴露密钥与 `/v1`）；使用说明、curl 示例与错误码见 `docs/api-gateway.md`。
+
+### 新增：数据存档与 ASR 落档
+
+- 新增 `apps/server/src/modules/archive/`（内容寻址 Blob、事件/审计追加、账号与用户快照、SHA-256 清单、归档路径校验）与 `routes/archive.ts`（`/api/archive/summary`、`/api/archive/export`、`/api/archive/claim`）；`ARCHIVE_MODE=1`、`ARCHIVE_ROOT` 默认按学校数据根或 `data/archive`。
+- `asr_utterances` 新表与 `FeynmanRoundRec.audio_ref`：`POST /api/asr` 支持 `purpose`/`session_id`/`round_id`/`store=0`，响应新增 `utterance_id`、`archived`，音频与转写存档到本地与归档 Blob；`POST /api/feynman/:session_id/answer` 可携带 `utterance_id` 关联语音回合。
+- `GET /api/export` 升级为 `version: 2` 并导出本人 ASR 转写记录（不含原始音频）；新增 `scripts/archive-snapshot.ts`、`scripts/archive-prune.ts`（`pnpm run archive:snapshot` / `pnpm run archive:prune -- --dry-run`）。
+
+### 测试与验证
+
+- 新增/扩展验收：`test:local-auth`（19）、`test:login:fallback`（12）、`test:archive`（17）、`test:api:gateway`（28）、`test:modes`（模式切换与平台探活：64 token、共享一次探活、未登录/空输出分类）；README 补充运行模式、本地账号、数据存档、`/v1` 与环境变量说明。
+
 ## [0.5.8] - 2026-12-19
 
 上游同步版：将来源仓库 `john-BJ/feynman-study-wrongnotebook-main`（`main` 分支，提交 `802864a`）全量同步至本仓库，代码树与来源仓库保持一致；本版在来源版本 `0.5.0` 基础上将版本号标记为 **V0.5.8**。

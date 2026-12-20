@@ -8,9 +8,12 @@
 
 **当前版本：V0.5.8**（上游同步版：代码与来源仓库 `john-BJ/feynman-study-wrongnotebook-main` 保持一致，包含 v0.5.0 体验重构与 2026-12-18 宿主接入更新）
 
-> **这是集成仓，不是独立站。** 本仓库面向 rdfz.ai 课件运行时：
-> 身份由宿主注入（`sessionUser`），没有邮箱登录、注册与自建令牌，
-> `/api/auth/{register,login,refresh,logout}` 一律返回 `410 HOST_IDENTITY_REQUIRED`。
+> **当前工作区包含未发布改动**（本地账号与身份模式、模型网关与 `/v1` 外部 API、数据存档、平台模型探活修复），版本号暂未上调，详见 [CHANGELOG.md](CHANGELOG.md) 的 `[未发布]` 条目。
+
+> **这是 rdfz.ai 课件集成仓，同时可通过环境变量切换运行模式**：
+> 默认 `AUTH_MODE=local+platform` 保留本地账号首次登录（输入账号 → 首次登录设置密码），
+> 也兼容平台注入的宿主学生身份（`sessionUser`）；`AUTH_MODE=platform` 时停用本地账号与自建令牌，
+> `/api/auth/{account/check,first-login,login,logout}` 返回 `410 HOST_IDENTITY_REQUIRED`。
 > 独立部署版本在 `john-BJ/-` 仓库，两者共用同一份 `IdentityProvider` 契约
 > （见 [docs/identity-provider.md](docs/identity-provider.md)）。
 
@@ -60,7 +63,7 @@
 - **不编造**：无判据的节点标 `no_rubric`；题库未命中时标 `provenance`，不伪装成官方解析。
 - **错因单一**：主标签固定七选一（概念误用 / 条件遗漏 / 公式误用 / 符号错误 / 跳步 / 计算失误 / 审题偏差），自由补充仅本人可见、不入统计。
 - **公式保真**：统一输出 LaTeX，交 KaTeX 渲染；坏公式降级为源码 + 提示，不使页面崩溃。
-- **密钥只存服务端**：前端不直连模型，统一经 BFF → 网关调用。
+- **密钥只存服务端**：默认/未配置直连时经 BFF 调用宿主 `runtimeServices.chatCompletion`（免填 Key）；可选的直连模型与 API Key 也只从服务端环境变量/哈希存储读取，前端不直连模型，统一经网关调用。
 
 ## 功能
 
@@ -103,7 +106,7 @@
 | 能力 | 原因 |
 |---|---|
 | 图片 HMAC 签名 | 宿主每请求鉴权，签名链接会变成可绕过的身份凭证；本仓库 `signImagePath` 保持返回 `/api/images/:id` |
-| 自建模型网关/密钥 | 模型选择、超时、重试由宿主 `platformCompletion()` 决定，本仓库不持有任何模型密钥 |
+| 自建模型网关/密钥 | **默认不启用**：模型选择、超时、重试默认由宿主 `platformCompletion()` 决定，本仓库不持有任何模型密钥；仅在自托管且显式配置 `DIRECT_MODELS`/`MODEL_MODE` 与服务端密钥时启用可选直连网关（`/v1` 独立入口亦仅在直连配置下可用） |
 | 未命中联网取证 / 自解自检 | 宿主环境通常禁止出网，且需要外部搜索 key |
 | 用户协议勾选 | 账号与合规由宿主负责，本仓库只保留 `docs/legal/terms-v1.md` 备查 |
 
@@ -217,11 +220,10 @@ node scripts/export-sqlite-to-json.mjs --db data/app.db --out data/db.json
 
 ### 接入真实模型
 
-1. 在 `.env` 填入 `SILICONFLOW_KEY_OCR`、`SILICONFLOW_KEY_DEEPSEEK`、`ZHIPU_KEY_GLM`（ASR 另需 `SILICONFLOW_KEY_ASR`）。
-2. 重启服务，登录后在「设置 → 模型连接」点一次测试，确认五个通道状态。
-3. `PROVIDER_MODE=auto` 时有密钥即走真实模型；`mock` 强制演示样本；`live` 强制真实通道。
-
-未配置密钥时，上传演示样本可完整走通全流程；非样本图片会明确提示"演示模式未绑定样本"。
+- **宿主平台模型（默认，免填 Key）**：未配置直连密钥时，模型调用统一经宿主 `runtimeServices.chatCompletion`（平台默认 DeepSeek-V4.1-Flash，支持文本与传图）；页面先完成学生登录（或宿主注入身份）后再点「设置 → 模型连接 → 测试连接」，未登录会显示“未登录”而不是误报模型失败。探活发送一次简短 `ping`（最多 64 token），不包含题目内容。
+- **可选直连模型**：仅在自托管或平台拒绝外网、且你拥有密钥时，才在服务端 `.env` 配置 `SILICONFLOW_KEY_OCR`、`SILICONFLOW_KEY_DEEPSEEK`、`ZHIPU_KEY_GLM`（ASR 另需 `SILICONFLOW_KEY_ASR`），并设置 `MODEL_MODE=auto` 或 `direct`；密钥永不下发浏览器或客户端。
+- 重启服务后在「设置 → 模型连接」点一次测试，确认各通道状态；`MODEL_MODE=auto` 下直连失败/未配置时在课件上下文回退宿主平台模型，`platform` 只走宿主模型。
+- 未配置任何模型且无宿主上下文时，上传演示样本仅走本地/Mock 演示链路；真实图片会明确提示模型未配置。
 
 ### SymPy（可选）
 
@@ -320,6 +322,49 @@ pnpm run verify:rdfz
 
 > Windows 的 Git Bash 会把 `/api/health` 这类值改写成盘符路径；验证脚本用 `child_process` 直接传 env，绕开该问题。
 
+## 运行模式（未发布）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `AUTH_MODE` | `local+platform` | `local+platform`：本地账号优先，兼容宿主学生身份；`platform`：仅认宿主 `context.student`，本地账号写接口返回 `410 HOST_IDENTITY_REQUIRED` |
+| `MODEL_MODE` | `auto` | `auto`：有直连配置走直连，否则/失败且处于课件上下文时回退宿主平台模型；`direct`：只走直连；`platform`：只走宿主模型（旧 `DIRECT_MODELS=0` 等价于 `platform`） |
+| `DIRECT_MODELS` | `1` | 旧兼容开关；仅当 `MODEL_MODE` 未设置时生效，`0` 等价 `platform` |
+
+- **宿主平台模型默认免 Key**：默认 `MODEL_MODE=auto` 且未配置直连密钥时，调用宿主 `runtimeServices.chatCompletion`（默认路由到平台 DeepSeek-V4.1-Flash，支持文本与传图），不需要用户填写硅基流动/智谱 Key。
+- **本地账号**：默认 `AUTH_MODE=local+platform` 时，登录页输入账号先调用 `POST /api/auth/account/check`；可用则 `POST /api/auth/first-login` 设置密码并登录，已存在则 `POST /api/auth/login`。账号 2–32 位（中文/字母/数字/`_ . @ -`），密码 6–72 位，scrypt 加盐存储；`POST /api/auth/logout` 递增令牌版本使旧令牌失效，`GET /api/auth/me` 返回当前身份与 `auth: local|host`。账号和用户数据落在本地数据目录（`LOCAL_DATA_ROOT` 或 `data/local`，有 `RDFZ_SCHOOL_DATA_ROOT` 时为 `<school>/lesson-local/<lessonId>`），每个本地账号独立 `<root>/users/<user_id>`。
+- **平台身份**：`AUTH_MODE=platform` 下停用本地账号接口，仅使用宿主注入的学生身份与 `dataScope.dataRoot`，与独立站按 `IdentityProvider` 契约保持一致。
+
+### 模型连接自检与修复
+
+`GET /api/models/health` 返回 `{ mode, live_ready, providers, checked_at }`，设置面板「测试连接」会展示四个主通道（印刷体识别、手写识别、解题与核验、费曼评分）以及可选的语音转写通道：
+
+- 未配置直连模型时，四个主通道共用一次宿主平台模型探活（`maxTokens=64`，避免默认思考模式把 1 token 预算耗尽导致空内容；不再发送 1 token 的探活消息）。
+- 探活错误分类：`401/403` / `UNAUTHORIZED` 显示为 `status: "unauthenticated"`（“未登录”，需先在页面完成学生登录）；模型空内容或请求异常显示为 `status: "failed"` 并给出对应原因，不再把未登录误报为“模型请求失败”。
+- `live_ready` 仅要求已启用的通道正常；未配置的 ASR 显示 `unconfigured` 不阻断主流程就绪，已配置但失败仍视为未就绪。
+- **OCR 说明**：宿主多模态模型可直接读图转写题干和公式，但不返回专业 OCR 的 bbox 坐标与逐块置信度，会触发降级提示（“仅手写/单通道”口径），不影响主流程与批改结果。平台拒绝外网时也不会直连硅基流动/智谱官方接口。
+
+## 数据存档（未发布）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `ARCHIVE_MODE` | `1` | 关闭时存档/审计为空操作 |
+| `ARCHIVE_ROOT` | 有学校数据根：`<school>/lesson-archive/<lessonId>`；否则 `data/archive` | 账号快照、用户数据快照、ASR 音频与转写、模型调用审计、清单的根目录，不可是静态资源目录 |
+| `ASR_ARCHIVE` | `1` | `/api/asr` 与 `/v1/audio/transcriptions` 是否归档音频/转写 |
+| `ASR_ARCHIVE_KEEP_DAYS` | `180` | ASR 归档保留天数；`0` 表示永久 |
+
+- **语音转写落档**：`POST /api/asr` 支持 multipart 字段 `purpose`（`feynman`/`standalone`）、`session_id`、`round_id`、`store=0`（单次不归档）；响应新增 `utterance_id` 与 `archived`，同时把转写记录写入 `asr_utterances`，音频保存在 `<dataRoot>/audio/` 与归档 Blob。`POST /api/feynman/:session_id/answer` 可传 `utterance_id` 关联语音回合（`audio_ref`）。
+- **导出**：`GET /api/export` 版本升为 `2`，新增 `asr` 转写记录（不含原始音频文件）；`GET /api/archive/summary`、`GET /api/archive/export` 返回本人归档概览/清单；`POST /api/archive/claim` 需同时具备本地账号会话与平台学生上下文，只记录认领映射，不自动合并业务数据。
+- **命令行**：`pnpm run archive:snapshot`（账号与用户数据快照 + SHA-256 清单）、`pnpm run archive:prune [-- --dry-run]`（按保留期清理过期 ASR 记录与无引用 Blob）。归档不写入明文密码、JWT、会话令牌或上游密钥。
+
+## 模型 API（`/v1`，未发布）
+
+除课件业务接口外，仓库提供可选的外部模型 API（默认仅在配置直连模型时可用）：
+
+- **创建 API Key**：登录后在网页右上角「设置 → API 密钥」创建（名称、scope、有效期），或 `POST /api/keys`（需本地账号会话令牌或宿主身份）；明文只在创建时返回一次，服务端仅保存 `sha256(pepper + key)` 与前缀，遗失只能吊销重建。`GET /api/keys` 列出、`DELETE /api/keys/:key_id` 吊销。
+- **启动独立入口**：`pnpm run start:api`（等价 `pnpm --filter @cuoti/server api`），默认监听 `127.0.0.1:8788`，只暴露 `/api/keys` 与 `/v1/*`，不加载宿主 SDK；对外请通过 Nginx/Caddy 提供 HTTPS。也可随课件应用挂载（`/v1/*`）。
+- **接口**：`GET /v1/models`、`POST /v1/chat/completions`（OpenAI 兼容，支持文本/视觉、`stream: true` SSE）、`POST /v1/ocr`、`POST /v1/audio/transcriptions`、`GET /v1/usage?days=N`。逻辑别名包括 `cuoti-chat`、`cuoti-vision`、`cuoti-ocr`、`cuoti-asr`；请求使用 `Authorization: Bearer ck_live_...` 或 `x-api-key`，响应带 `x-request-id`。
+- **限制**：`/v1` 始终走直连模型，不回退宿主平台；`MODEL_MODE=platform` 时无直连目标会返回 `503 MODEL_NOT_CONFIGURED`。限流/配额与熔断为单进程实现，多实例部署需改共享存储；完整字段、curl 示例、错误码与复用说明见 [`docs/api-gateway.md`](docs/api-gateway.md)。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
@@ -331,8 +376,8 @@ pnpm run verify:rdfz
 | `JWT_SECRET` | 空 | 生产必须设置 |
 | `PROVIDER_MODE` | `auto` | `auto` / `mock` / `live` |
 | `LLM_TIMEOUT_SEC` | `120` | 文本/视觉模型超时 |
-| `OCR_TIMEOUT_SEC` | `25` | 印刷体通道超时 |
-| `MODEL_OCR` | `deepseek-ai/DeepSeek-OCR` | 印刷体模型；换模型只改这一行 |
+| `OCR_TIMEOUT_SEC` | `150` | 印刷体通道超时（PaddleOCR-VL 常见 30–70 秒） |
+| `MODEL_OCR` | `PaddlePaddle/PaddleOCR-VL-1.5` | 印刷体模型；换模型只改这一行 |
 | `MODEL_GLM` | `GLM-5.3-Flash` | 手写识别模型 |
 | `MODEL_DEEPSEEK` | `deepseek-ai/DeepSeek-V4.1-Flash` | 批改/推理模型 |
 | `MODEL_ASR` | `XingChenAGI/XingChenASR-V3.2-Ultra` | 语音转写 |
@@ -356,6 +401,19 @@ pnpm run verify:rdfz
 | `RDFZ_LESSON_ID` / `RDFZ_APPLICATION_TOKEN` | 由宿主注入 | 课件 ID 与共享令牌；缺失时应用不启动 |
 | `RDFZ_OPUS_ROOT` / `RDFZ_SCHOOL_DATA_ROOT` | 由宿主注入 | 课件资源根与学校数据根 |
 | `RDFZ_APPLICATION_HEALTH_PATH` | `/api/health` | 健康检查相对路径（平台拼前缀后探测） |
+| `AUTH_MODE` | `local+platform` | 身份模式；`platform` 仅认宿主学生身份（详见「运行模式」） |
+| `MODEL_MODE` | `auto` | 模型模式；`auto` / `direct` / `platform`（旧 `DIRECT_MODELS=0` 等价 `platform`） |
+| `AUTH_SECRET` | 空 | 本地账号 JWT 签名密钥；留空时生成并落盘到 `<LOCAL_DATA_ROOT>/auth-secret` |
+| `LOCAL_DATA_ROOT` | `data/local`（有学校数据根时为 `<school>/lesson-local/<lessonId>`） | 本地账号与用户独立数据根目录 |
+| `ARCHIVE_MODE` | `1` | 数据存档总开关；`0` 关闭 |
+| `ARCHIVE_ROOT` | `data/archive`（有学校数据根时为 `<school>/lesson-archive/<lessonId>`） | 存档根目录 |
+| `ASR_ARCHIVE` | `1` | ASR 音频与转写是否落档 |
+| `ASR_ARCHIVE_KEEP_DAYS` | `180` | ASR 归档保留天数；`0` 永久 |
+| `API_HOST` / `API_PORT` | `127.0.0.1` / `8788` | 独立模型 API 入口监听地址 |
+| `API_KEY_PEPPER` | 空 | API Key 哈希 pepper；留空用 `AUTH_SECRET` 兜底 |
+| `GATEWAY_HEALTH_CACHE_MS` | `60000` | 直连通道探活结果缓存时长 |
+| `GATEWAY_MAX_RETRIES` | `1` | 网关单目标失败后的重试次数 |
+| `GATEWAY_BREAKER_THRESHOLD` / `GATEWAY_BREAKER_COOLDOWN_MS` | `5` / `30000` | 连续失败熔断阈值与冷却时长 |
 
 配置示例（本地演示模式，不调用模型）：
 
@@ -398,7 +456,14 @@ pnpm run test:capture:copy     # 框选预处理、追问预生成、导出、�
 pnpm run test:pdf              # PDF 归档：内容/合规/自包含/幂等/合订/越权/降级/配额（32 条）
 
 # 接入自检（需先 pnpm build）
-pnpm run verify:rdfz            # 发布布局、sharp/SDK 加载、启动与健康检查（15 条）
+pnpm run verify:rdfz            # 发布布局、sharp/SDK 加载、启动与健康检查
+
+# 本地账号 / 模式切换 / 模型网关 / 存档 / 外部 API
+pnpm run test:local-auth        # 本地账号首次登录、密码登录、隔离与登出失效（19 条）
+pnpm run test:login:fallback    # 登录页回退与宿主身份探测（12 条）
+pnpm run test:modes             # AUTH_MODE / MODEL_MODE 切换与平台探活修复
+pnpm run test:api:gateway       # /v1 对话/OCR/ASR/密钥/限流/配额（28 条）
+pnpm run test:archive           # ASR 落档、账号/用户快照、导出与归档清理（17 条；结束清理 .qa 沙箱）
 ```
 
 CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockfile → typecheck → build → check:secrets`；需要模型密钥的用例不在 CI 中运行。
@@ -425,6 +490,9 @@ CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockf
 7. **样本覆盖**：自动化验证基于合成图，真实拍照的倾斜、阴影、折痕尚未纳入回归。
 8. **整库快照仍在主线程**：5000 条 / 7.7MB 下快照约 21–33ms，写盘期间事件循环最大延迟 21ms；如需更低抖动可拆 worker（未做）。
 9. **翻页造数**：`limit/offset/has_more` 已验证，502 条 × 26 页的端到端造数未执行。
+10. **模型网关/限流为单实例实现**：`/v1` 的每分钟请求/ token 滑动窗口与熔断状态在进程内，多实例部署需改共享存储（如 Redis）；每日 token 依赖归档审计文件，`ARCHIVE_MODE=0` 时跨重启不保留历史统计。
+11. **宿主模型与 OCR 差异**：宿主多模态模型能直接读图转写题干和公式，但不返回专业 OCR 的 bbox/逐块置信度，会触发降级提示；默认平台模型开启思考时需给足 `maxTokens`（健康探活已使用 64）。
+12. **存档需主动运维**：ASR 归档会占用磁盘，按 `ASR_ARCHIVE_KEEP_DAYS` 定期执行 `pnpm run archive:prune`（先用 `--dry-run` 预览）；`ARCHIVE_ROOT` 不得指向静态资源目录。
 
 ## 文档
 
@@ -432,6 +500,8 @@ CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockf
 - [题库数据规范](docs/question-bank-data-spec.md)：字段、枚举、命名与批量生成校验规则
 - [OCR 通道超时排查](docs/ocr-channel-timeout-analysis.md)：PaddleOCR-VL 时延取证（历史）
 - [OCR 模型替换验证](docs/ocr-replacement-verification.md)：准确率、性能、风险
+- [模型 API（/v1）与运行模式](docs/api-gateway.md)：密钥创建、curl 示例、错误码与配额
+- [模型网关与数据存档实施清单](docs/模型网关与数据存档-实施清单.md)：文件级设计与验收记录
 - [变更记录](CHANGELOG.md)
 
 ## 贡献

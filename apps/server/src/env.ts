@@ -1,10 +1,41 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
 import { currentDataRoot } from './host'
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 export const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+// 本地/自托管：从仓库根或当前工作目录加载 .env（真实环境变量优先，不覆盖）。
+for (const file of [path.join(APP_ROOT, '.env'), path.join(process.cwd(), '.env')]) {
+  if (fs.existsSync(file)) {
+    dotenv.config({ path: file, override: false })
+    break
+  }
+}
+function envStr(name: string, fallback = ''): string {
+  return (process.env[name] ?? fallback).trim()
+}
+function envSec(name: string, fallback: number): number {
+  const value = Number(process.env[name])
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
+/** 兼容旧开关：MODEL_MODE 优先；DIRECT_MODELS=0 等价 MODEL_MODE=platform */
+function resolveModelMode(): 'auto' | 'direct' | 'platform' {
+  const raw = envStr('MODEL_MODE')
+  if (raw === 'auto' || raw === 'direct' || raw === 'platform') return raw
+  return envStr('DIRECT_MODELS', '1') === '0' ? 'platform' : 'auto'
+}
+/** 归档默认目录：有学校数据根时放学校数据卷下，否则 data/archive */
+function defaultArchiveRoot(): string {
+  const schoolRoot = envStr('RDFZ_SCHOOL_DATA_ROOT')
+  if (schoolRoot) {
+    const lessonId = (envStr('RDFZ_LESSON_ID') || 'default').replace(/[^a-zA-Z0-9_-]/g, '_')
+    return path.resolve(schoolRoot, 'lesson-archive', lessonId)
+  }
+  return path.join(APP_ROOT, 'data', 'archive')
+}
+const modelMode = resolveModelMode()
 export const PUBLIC_SAMPLE_DIR = path.resolve('public', 'samples')
 // 题库位置：发布包内自带一份（build 时复制到入口目录），源码态用仓库根 assets/bank。
 // 这样宿主只复制 build/server/dist 就能加载题库，不再依赖工作目录或外置文件。
@@ -12,8 +43,51 @@ const packagedBank = path.join(path.dirname(fileURLToPath(import.meta.url)), 'as
 const repoBank = path.join(APP_ROOT, 'assets', 'bank', 'questions.json')
 const defaultBank = fs.existsSync(packagedBank) ? packagedBank : repoBank
 export const env = {
-  llmTimeoutSec: 120,
-  ocrTimeoutSec: 25,
+  llmTimeoutSec: envSec('LLM_TIMEOUT_SEC', 120),
+  // PaddleOCR-VL 单次请求常见 30–70s，超时过短会误判失败
+  ocrTimeoutSec: envSec('OCR_TIMEOUT_SEC', 150),
+  visionTimeoutSec: envSec('VISION_TIMEOUT_SEC', 150),
+  /** 直连模型总开关：等价于 modelMode !== 'platform'（保留给旧代码引用） */
+  directModels: modelMode !== 'platform',
+  /** 模型模式：auto（有直连走直连，否则/失败回退平台）| direct（只走直连）| platform（只走平台模型） */
+  modelMode,
+  /** 身份模式：local+platform（默认，保留本地账号）| platform（仅 rdfz.ai 学生身份） */
+  authMode: (envStr('AUTH_MODE') === 'platform' ? 'platform' : 'local+platform') as 'platform' | 'local+platform',
+  /** 数据存档 */
+  archiveMode: envStr('ARCHIVE_MODE', '1') !== '0',
+  archiveRoot: path.resolve(APP_ROOT, envStr('ARCHIVE_ROOT') || defaultArchiveRoot()),
+  asrArchive: envStr('ASR_ARCHIVE', '1') !== '0',
+  asrKeepDays: Math.max(0, Number(envStr('ASR_ARCHIVE_KEEP_DAYS', '180')) || 0), // 0 = 永久
+  /** 外部模型 API 独立入口 */
+  apiHost: envStr('API_HOST', '127.0.0.1'),
+  apiPort: envSec('API_PORT', 8788),
+  /** API Key 哈希 pepper；留空时用 authSecretValue() 兜底 */
+  apiKeyPepper: envStr('API_KEY_PEPPER'),
+  /** 模型网关策略 */
+  gatewayHealthCacheMs: envSec('GATEWAY_HEALTH_CACHE_MS', 60000),
+  gatewayMaxRetries: Math.max(0, Number(envStr('GATEWAY_MAX_RETRIES', '1')) || 0),
+  gatewayBreakerThreshold: envSec('GATEWAY_BREAKER_THRESHOLD', 5),
+  gatewayBreakerCooldownMs: envSec('GATEWAY_BREAKER_COOLDOWN_MS', 30000),
+  /** 本地账号令牌签名密钥；留空时使用 <LOCAL_DATA_ROOT>/auth-secret 落盘随机串 */
+  authSecret: envStr('AUTH_SECRET') || envStr('JWT_SECRET'),
+  siliconflow: {
+    baseUrl: envStr('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1'),
+    keyAsr: envStr('SILICONFLOW_KEY_ASR'),
+    keyOcr: envStr('SILICONFLOW_KEY_OCR'),
+    keyDeepseek: envStr('SILICONFLOW_KEY_DEEPSEEK'),
+    modelOcr: envStr('MODEL_OCR', 'PaddlePaddle/PaddleOCR-VL-1.5'),
+    modelOcrFallback: envStr('MODEL_OCR_FALLBACK', envStr('MODEL_DEEPSEEK', 'deepseek-ai/DeepSeek-V4.1-Flash')),
+    modelDeepseek: envStr('MODEL_DEEPSEEK', 'deepseek-ai/DeepSeek-V4.1-Flash'),
+    modelFeynman: envStr('MODEL_FEYNMAN', envStr('MODEL_DEEPSEEK', 'deepseek-ai/DeepSeek-V4.1-Flash')),
+    modelAsr: envStr('MODEL_ASR', 'XingChenAGI/XingChenASR-V3.2-Ultra'),
+  },
+  zhipu: {
+    baseUrl: envStr('ZHIPU_BASE_URL', 'https://open.bigmodel.cn/api/paas/v4'),
+    keyGlm: envStr('ZHIPU_KEY_GLM'),
+    modelGlm: envStr('MODEL_GLM', 'glm-5.3-flash'),
+  },
+  /** 手写识别视觉通道：zhipu（GLM，默认）| siliconflow（DeepSeek 多模态） */
+  visionProvider: (envStr('VISION_PROVIDER', 'zhipu') === 'siliconflow' ? 'siliconflow' : 'zhipu') as 'zhipu' | 'siliconflow',
   feynmanTemplateVersion: process.env.FEYNMAN_TEMPLATE_VERSION?.trim() || 'feynman-tpl-2.0.0',
   pdfTemplateVersion: 'tpl-1.0.0',
   pdfRenderVersion: 'pdf-render-1.0.0',
@@ -62,6 +136,12 @@ export function getUploadDir(): string {
  */
 export function getPdfDir(): string {
   const dir = path.join(currentDataRoot(), 'pdf')
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+/** 语音原文件目录：按数据作用域隔离（<dataRoot>/audio），转写记录里保存相对文件名 */
+export function getAudioDir(): string {
+  const dir = path.join(currentDataRoot(), 'audio')
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
