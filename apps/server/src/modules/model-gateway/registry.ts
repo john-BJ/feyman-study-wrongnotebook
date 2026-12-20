@@ -52,7 +52,14 @@ export function targetsForRole(role: ModelRole): ProviderTarget[] {
       ])
     case 'reason':
     case 'feynman_probe':
+    case 'official':
+    case 'segment':
+    case 'step_audit':
+    case 'direct':
+    case 'tagging':
       return compact(deepseekTargets(env.siliconflow.modelDeepseek))
+    case 'similar_online':
+      return compact(deepseekTargets(env.similar.online.model || env.siliconflow.modelDeepseek))
     case 'feynman':
       return compact(deepseekTargets(env.siliconflow.modelFeynman))
     case 'asr':

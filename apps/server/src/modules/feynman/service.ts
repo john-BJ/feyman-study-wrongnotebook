@@ -1,9 +1,11 @@
-import { repo, type FeynmanRoundRec, type FeynmanSessionRec } from '../../store/db'
+import { repo, type FeynmanProbeRec, type FeynmanRoundRec, type FeynmanSessionRec } from '../../store/db'
+import { stemHashOf } from '../../bank/loader'
 import { call, type CallTrace } from '../../gateway'
 import { newId, nowIso } from '../../lib/util'
 import { similarity } from '../../lib/similarity'
 import { env } from '../../env'
 import type { ErrorLabel, GradeResult, SolutionNode } from '../../types'
+import { ensureProbes } from './probe'
 import {
   askCandidates,
   confusionPhrase,
@@ -40,6 +42,22 @@ interface Ctx {
   nodes: SolutionNode[]
   label: ErrorLabel | null
   node: SolutionNode | null
+  /** T2：题干（用于探针池按 stem_hash 兜底取题） */
+  stem: string
+  /** 原题图片 id（沿 批改→确认→识别 回查；复制错题/旧记录可为空） */
+  image_id: string | null
+}
+
+/** 原题图片回查：grading → confirm → recognition.image_id；复制错题回溯到原批改 */
+function resolveOriginImageId(ownerId: string, gradeTaskId: string, depth = 0): string | null {
+  if (depth > 3) return null
+  const g = repo.getGrading(gradeTaskId)
+  if (!g || g.owner_id !== ownerId) return null
+  const sol = repo.getConfirmation(g.confirm_id)
+  const rec = sol ? repo.getRecognition(sol.task_id) : undefined
+  if (rec?.image_id && rec.owner_id === ownerId) return rec.image_id
+  if (g.copied_from && g.copied_from !== gradeTaskId) return resolveOriginImageId(ownerId, g.copied_from, depth + 1)
+  return null
 }
 
 function loadCtx(ownerId: string, gradeTaskId: string): Ctx {
@@ -51,21 +69,62 @@ function loadCtx(ownerId: string, gradeTaskId: string): Ctx {
   const label = g.result.error_localization.primary_label
   const badIdx = g.result.node_judgement.findIndex((j) => j.verdict !== 'correct')
   const node = nodes[badIdx >= 0 ? badIdx : 0] ?? null
-  return { grading: g.result, nodes, label, node }
+  return {
+    grading: g.result,
+    nodes,
+    label,
+    node,
+    stem: String(loc?.stem ?? ''),
+    image_id: resolveOriginImageId(ownerId, gradeTaskId),
+  }
+}
+
+/**
+ * T2：会话取题顺序 = 首次批改定向探针（feynman_probes）→ 题目级探针池（feynman_probe_pool，按 stem_hash）。
+ * 池内探针没有 batch 维度的 template_id，这里用 `pool:<pool_id>` 标记来源。
+ */
+function listSessionProbes(ownerId: string, gradeTaskId: string, stem: string): FeynmanProbeRec[] {
+  const graded = repo.listProbes(ownerId, gradeTaskId)
+  if (graded.length) {
+    // Q1：被标错步（wrong_steps）优先作为追问靶点排在最前
+    const wrongSteps = repo.getGrading(gradeTaskId)?.wrong_steps ?? []
+    if (!wrongSteps.length) return graded
+    const rank = (p: FeynmanProbeRec) => (p.target_step != null && wrongSteps.includes(p.target_step) ? 0 : 1)
+    return [...graded].sort((a, b) => rank(a) - rank(b))
+  }
+  if (!stem) return []
+  return repo.listPoolProbes(ownerId, stemHashOf(stem)).map((p) => ({
+    probe_id: p.pool_id,
+    owner_id: p.owner_id,
+    grade_task_id: gradeTaskId,
+    question_id: p.question_id,
+    probe_text: p.probe_text,
+    target_error: p.target_error,
+    key_idea: p.key_idea,
+    difficulty: p.difficulty,
+    probe_type: p.probe_type,
+    source: p.source,
+    template_id: `pool:${p.pool_id}`,
+    created_at: p.created_at,
+    origin: 'pool',
+    pool_probe_id: p.pool_id,
+  }))
 }
 
 function buildSlots(ctx: Ctx, extra: Partial<TemplateSlots> = {}): TemplateSlots {
   const el = ctx.grading.error_localization
   const node = ctx.node
   const mutation = node?.mutation_candidates?.[0]
+  const stemGoal = String(ctx.stem ?? '').replace(/\s+/g, '').slice(0, 22)
   return normalizeSlots({
-    goal: node?.goal ?? ctx.grading.skeleton[0]?.goal ?? '这道题的关键一步',
+    goal: node?.goal || ctx.grading.skeleton[0]?.goal || el.expected_action || el.expected_formula || stemGoal,
     formula: node?.formula ?? ctx.grading.skeleton[0]?.formula ?? '',
     student_action: el.student_action || el.step_text || '',
     expected_action: el.expected_action || '',
+    // 缺失时留空：不生成「把题里的条件换成换一个数」这类与本题无关的泛化追问
     misconception: node?.misconceptions?.[0]?.claim ?? '',
-    mutation_from: mutation?.from ?? '题里的条件',
-    mutation_to: mutation?.to ?? '换一个数',
+    mutation_from: mutation?.from ?? '',
+    mutation_to: mutation?.to ?? '',
     answer: ctx.grading.answer_latex,
     ...extra,
   })
@@ -73,12 +132,19 @@ function buildSlots(ctx: Ctx, extra: Partial<TemplateSlots> = {}): TemplateSlots
 
 /* --------------------------------- 会话 --------------------------------- */
 
+export interface FeynmanContext {
+  stem: string
+  image_id: string | null
+}
+
 export interface SessionView {
   session: FeynmanSessionRec
   rounds: FeynmanRoundRec[]
   current: FeynmanRoundRec | null
   finished: boolean
   plan_note: string
+  /** 费曼讲解页展示原题用：题干 + 原图 id（缺失时为空串/null） */
+  context: FeynmanContext
 }
 
 export function getSessionView(ownerId: string, sessionId: string): SessionView {
@@ -86,12 +152,20 @@ export function getSessionView(ownerId: string, sessionId: string): SessionView 
   if (!s || s.owner_id !== ownerId) throw new Error('SESSION_NOT_FOUND')
   const rounds = repo.listRounds(sessionId)
   const current = rounds.find((r) => !r.a_text) ?? null
+  let context: FeynmanContext = { stem: '', image_id: null }
+  try {
+    const ctx = loadCtx(ownerId, s.grade_task_id)
+    context = { stem: ctx.stem, image_id: ctx.image_id }
+  } catch {
+    /* 旧会话对应批改缺失时仍可查看，原题区显示占位 */
+  }
   return {
     session: s,
     // C1：追问原文只留在台账（feynman_probes / feynman_rounds），不对用户展示
-    rounds: rounds.map((r) => ({ ...r, q_text: '' })),
-    current: current ? { ...current, q_text: '' } : null,
+    rounds: rounds.map((r) => ({ ...r, q_text: '', image_id: r.image_id ?? null })),
+    current: current ? { ...current, q_text: '', image_id: current.image_id ?? null } : null,
     finished: Boolean(s.finished_at),
+    context,
     plan_note:
       s.rounds_planned === 1
         ? '本题无错因（或全对），只进行 1 轮讲解。'
@@ -99,10 +173,31 @@ export function getSessionView(ownerId: string, sessionId: string): SessionView 
   }
 }
 
-export function startSession(ownerId: string, gradeTaskId: string): SessionView {
+export async function startSession(ownerId: string, gradeTaskId: string): Promise<SessionView> {
   const ctx = loadCtx(ownerId, gradeTaskId)
   const existing = repo.listSessions(ownerId, gradeTaskId).find((s) => !s.finished_at)
   if (existing) return getSessionView(ownerId, existing.session_id)
+
+  // Q1：若学生在批改页标记了错误步骤（wrong_steps），开始讲解前确保有针对被标步骤的追问靶点
+  try {
+    const gRec = repo.getGrading(gradeTaskId)
+    if (gRec?.wrong_steps?.length) {
+      await ensureProbes(
+        {
+          ownerId,
+          gradeTaskId,
+          questionId: ctx.grading.provenance.question_id,
+          stem: ctx.stem,
+          grading: ctx.grading,
+          nodes: ctx.nodes,
+          wrongSteps: gRec.wrong_steps,
+        },
+        [],
+      )
+    }
+  } catch {
+    /* 追问靶点补充失败不阻断费曼会话 */
+  }
 
   const roundsPlanned = ctx.label ? FEYNMAN.MAX_ROUNDS : 1
   const session: FeynmanSessionRec = {
@@ -132,8 +227,8 @@ export function startSession(ownerId: string, gradeTaskId: string): SessionView 
           return r
         })()
 
-  // C1：优先用首次批改时生成的追问（台账内），只作评分依据，前端不下发原文
-  const probes = repo.listProbes(ownerId, gradeTaskId)
+  // C1 + T2：优先用首次批改时生成的定向追问；缺失时回退识别期题目级探针池；只作评分依据，前端不下发原文
+  const probes = listSessionProbes(ownerId, gradeTaskId, ctx.stem)
   const firstProbe = probes[0]
 
   repo.insertRound({
@@ -144,6 +239,7 @@ export function startSession(ownerId: string, gradeTaskId: string): SessionView 
     q_template_id: firstProbe?.template_id ?? plan.templateId,
     a_text: null,
     input_mode: null,
+    image_id: null,
     round_kind: 'ask',
     reask_of: null,
     probe_type: ctx.label ? (firstProbe?.probe_type ?? probeOf(plan.templateId)) : null,
@@ -281,26 +377,35 @@ export async function submitRound(
   answerText: string,
   inputMode: 'text' | 'voice',
   trace: CallTrace[] = [],
-  opts: { utteranceId?: string | null } = {},
+  opts: { imageId?: string | null; utteranceId?: string | null } = {},
 ): Promise<SubmitResult> {
   const s = repo.getSession(sessionId)
   if (!s || s.owner_id !== ownerId) throw new Error('SESSION_NOT_FOUND')
   if (s.finished_at) throw new Error('SESSION_FINISHED')
-  if (opts.utteranceId) {
-    const u = repo.getAsrUtterance(opts.utteranceId)
-    if (!u || u.owner_id !== ownerId) throw new Error('UTTERANCE_NOT_FOUND')
-  }
 
   const rounds = repo.listRounds(sessionId)
   const round = rounds.find((r) => !r.a_text)
   if (!round) throw new Error('NO_PENDING_ROUND')
+
+  // 复做过程照片归属校验：只能挂自己上传的图片（仅存档对照，不参与评分）
+  let photoId: string | null = null
+  if (opts.imageId) {
+    const img = repo.getImageOwned(String(opts.imageId), ownerId)
+    if (!img) throw new Error('IMAGE_NOT_FOUND')
+    photoId = img.image_id
+  }
+  // rdfz：语音作答关联的 ASR 转写记录归属校验
+  if (opts.utteranceId) {
+    const u = repo.getAsrUtterance(opts.utteranceId)
+    if (!u || u.owner_id !== ownerId) throw new Error('UTTERANCE_NOT_FOUND')
+  }
 
   const ctx = loadCtx(ownerId, s.grade_task_id)
   const answer = String(answerText ?? '').slice(0, 2000)
 
   // 术语闸门：先词表命中，命中才让评分器顺带判断"有没有解释"
   const hitWord = JARGON_WORDS.find((w) => answer.includes(w)) ?? null
-  const probes = repo.listProbes(ownerId, s.grade_task_id)
+  const probes = listSessionProbes(ownerId, s.grade_task_id, ctx.stem)
   const score = await scoreAnswer(ctx, round.q_text, answer, hitWord, trace, probes)
 
   const rawVerdict = decideVerdict(score, answer)
@@ -311,6 +416,7 @@ export async function submitRound(
   repo.updateRound(round.round_id, {
     a_text: answer,
     input_mode: inputMode,
+    image_id: photoId,
     ...(opts.utteranceId ? { audio_ref: opts.utteranceId } : {}),
     jargon_flag: jargonFlag,
     score:
@@ -356,6 +462,7 @@ export async function submitRound(
       q_template_id: secondProbe?.template_id ?? plan.templateId,
       a_text: null,
       input_mode: null,
+      image_id: null,
       round_kind: 'reask',
       reask_of: round.round_id,
       probe_type: null,
@@ -368,7 +475,7 @@ export async function submitRound(
     })
     repo.updateSession(sessionId, { rounds_done: 1, state: 'reviewing' })
     const fresh1 = repo.listRounds(sessionId).find((r) => r.round_id === round.round_id)!
-    return { ...getSessionView(ownerId, sessionId), round: fresh1, jargon_flag: jargonFlag, patched: false, state_after: 'reviewing' }
+    return { ...getSessionView(ownerId, sessionId), round: maskRound(fresh1), jargon_flag: jargonFlag, patched: false, state_after: 'reviewing' }
   }
 
   return finishSession(ownerId, sessionId, answer, jargonFlag)
@@ -454,5 +561,10 @@ function finishSession(
 
   const view = getSessionView(ownerId, sessionId)
   const fresh = repo.listRounds(sessionId).find((r) => r.round_id === last.round_id)!
-  return { ...view, round: fresh, jargon_flag: lastJargon, patched, state_after: state }
+  return { ...view, round: maskRound(fresh), jargon_flag: lastJargon, patched, state_after: state }
+}
+
+/** C1：追问原文只存台账，任何下发给前端的轮次都必须抹掉 q_text */
+function maskRound(r: FeynmanRoundRec): FeynmanRoundRec {
+  return { ...r, q_text: '' }
 }

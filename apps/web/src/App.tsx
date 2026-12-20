@@ -12,23 +12,15 @@ import { LedgerView } from './pages/LedgerView'
 import { LedgerDetailView } from './pages/LedgerDetailView'
 import { ReviewView } from './pages/ReviewView'
 import { FeynmanView } from './pages/FeynmanView'
-import { CopyView } from './pages/CopyView'
 import { ReviewResultView } from './pages/ReviewResultView'
+import { CopyView } from './pages/CopyView'
+import { MultiResultView } from './pages/MultiResultView'
 import { SettingsPanel } from './components/SettingsPanel'
 import { useLayoutTier } from './features/responsive/useLayoutTier'
 import { Badge, Banner, Spinner, Stepper } from './components/ui'
-import { Icon, type IconName } from './components/Icons'
+import { CalendarIcon, CameraIcon, CompassIcon, ListIcon } from './components/Icons'
 
-const STEPS = ['拍照上传', '双通道识别', '回显确认', '首次批改']
-
-const NAV: { key: string; label: string; icon: IconName; path: string }[] = [
-  { key: 'flow', label: '批改台', icon: 'pen', path: '/flow' },
-  { key: 'ledger', label: '台账', icon: 'book', path: '/ledger' },
-  { key: 'review', label: '今日复习', icon: 'calendar', path: '/review' },
-  { key: 'bank', label: '知识脉络', icon: 'network', path: '/bank' },
-]
-
-const FOOTNOTE = '拍照录入 → 双通道识别 → 回显确认 → 定位批改 → 艾宾浩斯复习 → 费曼两轮重讲 → PDF 归档'
+const STEPS = ['拍题', '识别', '确认', '批改']
 
 export default function App() {
   useLayoutTier()
@@ -90,7 +82,7 @@ export default function App() {
       ? 0
       : state.phase === 'recognizing'
         ? 1
-        : state.phase === 'confirming'
+        : state.phase === 'multi' || state.phase === 'confirming'
           ? 2
           : state.phase === 'grading' || state.phase === 'graded' || state.phase === 'reviewed'
             ? 3
@@ -111,14 +103,16 @@ export default function App() {
           <div className="brand">
             <span className="brand-mark">错</span>
             <div className="brand-text">
-              <h1>错题本</h1>
-              <p>费曼学习法 · 错题闭环</p>
+              <h1>错题本 · 费曼融合</h1>
+              <p>拍照诊断错题 · 复习验证掌握</p>
             </div>
           </div>
-          <span className={`mode-chip${state.meta?.is_mock ? '' : ' live'}`} style={{ marginLeft: 'auto' }}>
-            <i className="dot" />
-            {state.meta ? (state.meta.is_mock ? '演示模式' : '真实模型') : '连接中'}
-          </span>
+          {state.meta?.is_mock && (
+            <span className="mode-chip" style={{ marginLeft: 'auto' }}>
+              <i className="dot" />
+              演示模式
+            </span>
+          )}
         </header>
         <main className="shell">
           <LoginView
@@ -127,7 +121,9 @@ export default function App() {
             metaLoaded={Boolean(state.meta)}
           />
         </main>
-        <footer className="footnote">{FOOTNOTE}</footer>
+        <footer className="footnote">
+          拍照 → 识别 → 确认 → 定位批改 → 艾宾浩斯复习 → 费曼两轮 → PDF 归档
+        </footer>
       </>
     )
   }
@@ -138,51 +134,38 @@ export default function App() {
         <div className="brand">
           <span className="brand-mark">错</span>
           <div className="brand-text">
-            <h1>错题本</h1>
-            <p>费曼学习法 · 错题闭环</p>
+            <h1>错题本 · 费曼融合</h1>
+            <p>拍照诊断错题 · 复习验证掌握</p>
           </div>
         </div>
 
-        <nav className="tabs desktop-tabs" role="tablist" aria-label="主导航">
-          {NAV.map((item) => (
-            <button
-              key={item.key}
-              role="tab"
-              aria-selected={tab === item.key}
-              onClick={() => guard(() => navigate(item.path))}
-            >
-              <Icon name={item.icon} size={15} />
-              {item.label}
-            </button>
-          ))}
+        <nav className="tabs" role="tablist">
+          <button aria-selected={tab === 'flow'} onClick={() => guard(() => navigate('/flow'))}>
+            批改台
+          </button>
+          <button aria-selected={tab === 'ledger'} onClick={() => guard(() => navigate('/ledger'))}>
+            台账
+          </button>
+          <button aria-selected={tab === 'review'} onClick={() => guard(() => navigate('/review'))}>
+            今日复习
+          </button>
+          <button aria-selected={tab === 'bank'} onClick={() => guard(() => navigate('/bank'))}>
+            知识脉络
+          </button>
         </nav>
 
-        <span className={`mode-chip${state.meta?.is_mock ? '' : ' live'}`} title={state.meta?.mode.provider}>
-          <i className="dot" />
-          {state.meta ? (state.meta.is_mock ? '演示模式' : '真实模型') : '连接中'}
-        </span>
+        {state.meta?.is_mock && (
+          <span className="mode-chip" title={state.meta.mode.provider}>
+            <i className="dot" />
+            演示模式
+          </span>
+        )}
 
-        <button className="user-chip" onClick={() => setSettingsOpen(true)} title="账号与设置" aria-label="账号与设置">
+        <button className="user-chip" onClick={() => setSettingsOpen(true)} title="账号与设置">
           <span className="avatar-sm">{user.display_name.slice(0, 1)}</span>
           <span className="user-name">{user.display_name}</span>
         </button>
       </header>
-
-      <nav className="mobile-tabbar" role="tablist" aria-label="主导航">
-        {NAV.map((item) => (
-          <button
-            key={item.key}
-            role="tab"
-            aria-selected={tab === item.key}
-            onClick={() => guard(() => navigate(item.path))}
-          >
-            <span className="mobile-tab-icon">
-              <Icon name={item.icon} size={20} />
-            </span>
-            <span>{item.label}</span>
-          </button>
-        ))}
-      </nav>
 
       <main className="shell">
         {state.sessionError && <Banner tone="err">服务端连接失败：{state.sessionError}</Banner>}
@@ -219,8 +202,8 @@ export default function App() {
         {route.name === 'copy' && (
           <CopyView
             gradeTaskId={route.id}
-            onBack={() => navigate(`/ledger/${route.id}`)}
-            onDetail={() => navigate(`/ledger/${route.id}`)}
+            onBack={() => navigate('/ledger')}
+            onDetail={(id) => navigate(`/ledger/${id}`)}
           />
         )}
 
@@ -275,7 +258,7 @@ export default function App() {
             {state.phase === 'grading' && (
               <div className="panel progress-wrap" style={{ textAlign: 'center' }}>
                 <div className="progress-hero">
-                  <div className="eyebrow">{state.redoOf ? 'Review' : 'Grading'}</div>
+                  <div className="eyebrow">{state.redoOf ? '复做判题' : '首次批改'}</div>
                   <h2>{state.redoOf ? '复做判题中' : '批改中'}</h2>
                   <p>{state.stageText || '正在处理'}</p>
                 </div>
@@ -283,11 +266,12 @@ export default function App() {
                   <i style={{ width: `${state.task?.progress ?? 20}%` }} />
                 </div>
                 <div className="hint">
-                  <Spinner /> 已确认版本 v{state.confirm?.version ?? 1}，请保持页面打开
+                  <Spinner /> 已确认 v{state.confirm?.version ?? 1}
                 </div>
               </div>
             )}
 
+            {state.phase === 'multi' && <MultiResultView flow={flow} />}
             {state.phase === 'confirming' && <ConfirmView flow={flow} />}
             {state.phase === 'graded' && state.grade && (
               <GradeView
@@ -306,7 +290,49 @@ export default function App() {
         )}
       </main>
 
-      <footer className="footnote">{FOOTNOTE}</footer>
+      <nav className="tabbar" aria-label="主导航">
+        <button
+          className={tab === 'flow' ? 'active' : ''}
+          aria-current={tab === 'flow' ? 'page' : undefined}
+          onClick={() => guard(() => navigate('/flow'))}
+        >
+          <CameraIcon size={20} />
+          <span>批改台</span>
+        </button>
+        <button
+          className={tab === 'ledger' ? 'active' : ''}
+          aria-current={tab === 'ledger' ? 'page' : undefined}
+          onClick={() => guard(() => navigate('/ledger'))}
+        >
+          <ListIcon size={20} />
+          <span>台账</span>
+        </button>
+        <button
+          className={tab === 'review' ? 'active' : ''}
+          aria-current={tab === 'review' ? 'page' : undefined}
+          onClick={() => guard(() => navigate('/review'))}
+        >
+          <CalendarIcon size={20} />
+          <span>今日复习</span>
+        </button>
+        <button
+          className={tab === 'bank' ? 'active' : ''}
+          aria-current={tab === 'bank' ? 'page' : undefined}
+          onClick={() => guard(() => navigate('/bank'))}
+        >
+          <CompassIcon size={20} />
+          <span>知识脉络</span>
+        </button>
+      </nav>
+
+      <footer className="footnote">
+        拍下错题 → 识别与确认 → 定位首错步 → 艾宾浩斯复习 → 费曼两轮重讲 → PDF 归档
+      </footer>
+      {state.toast && (
+        <div className="toast" role="status">
+          {state.toast}
+        </div>
+      )}
 
       <SettingsPanel
         open={settingsOpen}

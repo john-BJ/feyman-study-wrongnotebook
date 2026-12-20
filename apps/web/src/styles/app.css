@@ -1637,6 +1637,13 @@ input.field.latex {
   overflow-wrap: anywhere;
 }
 
+.tex-fallback .fallback-readable {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7d2a1e;
+  overflow-wrap: anywhere;
+}
+
 .tex-fallback .tag {
   font-size: 10px;
   color: var(--err);
@@ -2284,6 +2291,41 @@ input.field.latex {
 }
 .feynman-result h3 { font-size: 16px; margin-bottom: 8px; }
 
+/* V0.9.0：费曼页原题展示 + 复做过程照片 */
+.feynman-origin {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: #fffdf8;
+  padding: 12px 14px;
+}
+.origin-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.origin-body { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.origin-stem { flex: 1 1 260px; min-width: 0; font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
+.origin-photo { flex: 0 0 auto; }
+.signed-photo {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: #fff;
+  overflow: hidden;
+  cursor: zoom-in;
+  display: inline-flex;
+  max-width: 100%;
+}
+.signed-photo img { display: block; max-width: 100%; object-fit: contain; }
+.signed-photo.origin-photo img { max-height: 190px; max-width: 260px; }
+.signed-photo.answer-photo img { max-height: 150px; max-width: 220px; }
+.signed-photo.round-photo { margin-top: 8px; }
+.signed-photo.round-photo img { max-height: 180px; max-width: 260px; }
+.answer-photo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.photo-loading, .photo-failed { display: inline-flex; align-items: center; gap: 6px; }
+.photo-zoom-img { display: block; width: 100%; height: auto; max-height: 78vh; object-fit: contain; border-radius: var(--r-sm); }
+@media (max-width: 767px) {
+  .origin-body { flex-direction: column; }
+  .signed-photo.origin-photo img { max-width: 100%; max-height: 220px; }
+}
+
 .judge-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .judge-row {
   display: grid;
@@ -2395,6 +2437,50 @@ input.field.latex {
 .detail-step-formula { margin-top: 2px; font-size: 13px; color: var(--ink-2); }
 .detail-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
 
+/* ------------------------------ 题库页：筛选与分页 ------------------------------ */
+.bank-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 10px;
+  margin: 0 -2px;
+  scrollbar-width: thin;
+}
+.bank-filters::-webkit-scrollbar { height: 6px; }
+.bank-filters::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+.chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.chip:hover { border-color: var(--ink-3); }
+.chip[aria-pressed='true'] {
+  background: var(--accent-weak, #f3ece0);
+  border-color: var(--accent, #a8763f);
+  color: var(--ink);
+}
+.chip .num { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); margin-left: 2px; }
+.bank-list { display: block; }
+.q-solution > summary { cursor: pointer; list-style: none; line-height: 1.95; }
+.q-solution > summary::-webkit-details-marker { display: none; }
+.q-solution > summary::after { content: '（展开解析）'; color: var(--ink-3); }
+.q-solution[open] > summary::after { content: '（收起解析）'; }
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 14px 0 4px;
+}
+
 /* ============================ 框选题目（拍摄页） ============================ */
 .crop-wrap { display: flex; flex-direction: column; gap: 12px; }
 .crop-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -2441,4 +2527,461 @@ input.field.latex {
   .crop-handle.ne, .crop-handle.se { right: -13px; }
   .crop-handle.nw, .crop-handle.ne { top: -13px; }
   .crop-handle.sw, .crop-handle.se { bottom: -13px; }
+}
+
+/* ============================ 框选题目（拍摄页） ============================ */
+.crop-wrap { display: flex; flex-direction: column; gap: 12px; }
+.crop-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.crop-tag {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+  border-radius: 999px; background: var(--brand-soft, #f6e7df); color: var(--brand, #993c1d);
+  font-size: 12px; font-weight: 600;
+}
+.crop-error { color: var(--err); font-size: 13px; }
+.crop-stage {
+  position: relative; width: 100%; border-radius: 14px; overflow: hidden;
+  background: #1e1b18; touch-action: none; user-select: none;
+}
+.crop-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.crop-loading {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  gap: 8px; color: #f3ede2; font-size: 13px;
+}
+.crop-shade { position: absolute; inset: 0; background: rgba(12, 10, 8, 0.55); pointer-events: none; }
+.crop-box {
+  position: absolute; border: 2px solid #fff; border-radius: 6px; cursor: move;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 18px rgba(0, 0, 0, 0.25);
+}
+.crop-grid { position: absolute; background: rgba(255, 255, 255, 0.35); pointer-events: none; }
+.crop-grid.v1, .crop-grid.v2 { top: 0; bottom: 0; width: 1px; }
+.crop-grid.v1 { left: 33.33%; }
+.crop-grid.v2 { left: 66.66%; }
+.crop-grid.h1, .crop-grid.h2 { left: 0; right: 0; height: 1px; }
+.crop-grid.h1 { top: 33.33%; }
+.crop-grid.h2 { top: 66.66%; }
+.crop-handle {
+  position: absolute; width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--brand, #993c1d); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.crop-handle.nw { left: -11px; top: -11px; cursor: nwse-resize; }
+.crop-handle.ne { right: -11px; top: -11px; cursor: nesw-resize; }
+.crop-handle.sw { left: -11px; bottom: -11px; cursor: nesw-resize; }
+.crop-handle.se { right: -11px; bottom: -11px; cursor: nwse-resize; }
+.crop-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .crop-actions .btn { min-height: 44px; }
+  .crop-handle { width: 26px; height: 26px; }
+  .crop-handle.nw, .crop-handle.sw { left: -13px; }
+  .crop-handle.ne, .crop-handle.se { right: -13px; }
+  .crop-handle.nw, .crop-handle.ne { top: -13px; }
+  .crop-handle.sw, .crop-handle.se { bottom: -13px; }
+}
+
+/* ---------- 协议展示与内联链接（A3） ---------- */
+.terms-body {
+  max-height: 52vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-family: inherit; font-size: 13px; line-height: 1.8; margin: 0 0 12px;
+  background: var(--surface-2, #f7f3ea); border: 1px solid var(--line, #e5ddcd);
+  border-radius: 10px; padding: 14px 16px; color: var(--text, #2c2c2a);
+}
+.link-btn {
+  background: none; border: none; padding: 0 2px; cursor: pointer;
+  color: var(--brand, #993c1d); text-decoration: underline; font: inherit;
+}
+
+/* ============================== 拍题识别与答案展示改进 ============================== */
+
+/* 确认页：默认层人话行 + 详情层折叠 */
+.step-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.step-row-main {
+  min-width: 0;
+}
+
+.step-line {
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.step-line .katex {
+  white-space: normal;
+}
+
+.step-prefix {
+  font-weight: 600;
+}
+
+.step-row-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.step-formula-preview {
+  margin-top: 4px;
+  overflow-x: auto;
+  max-width: 100%;
+  font-size: 14px;
+}
+
+.step-row-side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.step-card.expanded .step-row {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.step-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.recog-details {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  background: var(--paper-2);
+}
+
+.recog-details summary,
+.recog-detail-row .detail-toggle {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.removed-inline {
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.removed-mark-line {
+  padding: 1px 0;
+}
+
+.recog-detail-row {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.recog-detail-box {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--paper-2);
+}
+
+/* AI 答案步骤：顶部总步数 + 阶段分组 */
+.ai-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skeleton-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.skeleton-total {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.seg-toggle {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.stage-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stage-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  flex: 0 0 8px;
+}
+
+.stage-group[data-stage='审题'] .stage-dot {
+  background: var(--info);
+}
+
+.stage-group[data-stage='转化'] .stage-dot {
+  background: var(--warn);
+}
+
+.stage-group[data-stage='求解'] .stage-dot {
+  background: var(--ok);
+}
+
+.stage-group[data-stage='检验'] .stage-dot {
+  background: var(--accent);
+}
+
+.stage-group-count {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.stage-group-body {
+  border-left: 2px solid var(--paper-3);
+  padding-left: 8px;
+}
+
+/* AI 步骤卡片 */
+.sk-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 46px 10px 8px;
+  border-bottom: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  transition: background 0.16s;
+}
+
+.sk-card:last-child {
+  border-bottom: 0;
+}
+
+.sk-card.sk-clickable {
+  cursor: pointer;
+}
+
+.sk-card.sk-clickable:hover {
+  background: var(--paper-2);
+}
+
+.sk-main {
+  min-width: 0;
+}
+
+.sk-summary {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.sk-card .sk-formula {
+  margin-top: 3px;
+  font-size: 14px;
+  overflow-x: auto;
+}
+
+.sk-card.bad .sk-no {
+  border-color: var(--err);
+  color: var(--err);
+  background: var(--err-soft);
+}
+
+.sk-errors {
+  margin-top: 4px;
+}
+
+.sk-errors summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ink-3);
+  list-style: none;
+}
+
+.sk-errors summary::-webkit-details-marker {
+  display: none;
+}
+
+.sk-errors summary::before {
+  content: '▸ ';
+}
+
+.sk-errors[open] summary::before {
+  content: '▾ ';
+}
+
+.sk-errors-body {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.sk-mark-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+/* 错误步骤标记：红底白字（深红 #993C1D，满足白字对比度）+ 右上角红色「错」徽标 */
+.sk-card.step-wrong {
+  background: #993c1d;
+  color: #fffdf8;
+  border-bottom-color: rgba(255, 253, 248, 0.35);
+}
+
+.sk-card.sk-clickable.step-wrong:hover {
+  background: #823117;
+}
+
+.sk-card.step-wrong .sk-summary,
+.sk-card.step-wrong .sk-formula,
+.sk-card.step-wrong .sk-formula .katex,
+.sk-card.step-wrong .sk-errors summary,
+.sk-card.step-wrong .sk-errors-body {
+  color: #fffdf8;
+}
+
+.sk-card.step-wrong .sk-no {
+  background: #fffdf8;
+  color: #993c1d;
+  border-color: #fffdf8;
+}
+
+.sk-card.step-wrong .sk-mark-btn {
+  color: #fffdf8;
+  border-color: rgba(255, 253, 248, 0.65);
+}
+
+.step-wrong-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: #b3261e;
+  border: 2px solid #fffdf8;
+  box-shadow: 0 1px 4px rgba(44, 44, 42, 0.25);
+  pointer-events: none;
+}
+
+.sk-card.step-wrong .step-wrong-badge {
+  color: #993c1d;
+  background: #fffdf8;
+  border-color: #b3261e;
+}
+
+.step-action-bar {
+  position: absolute;
+  z-index: 6;
+  right: 8px;
+  top: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #fffefb;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-2);
+}
+
+/* 对照核对：左学生步骤 / 右 AI 步骤，按序号对齐；数量不等各自独立滚动 */
+.compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.compare-col {
+  min-width: 0;
+  max-height: 520px;
+  overflow-y: auto;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  padding: 8px 10px;
+  background: var(--paper);
+}
+
+.compare-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.compare-student-item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.compare-student-item:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 767px) {
+  .compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 轻量提示 toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  max-width: min(92vw, 460px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #2c2c2a;
+  color: #fffdf8;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: var(--shadow-2);
 }

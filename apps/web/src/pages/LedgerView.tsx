@@ -72,7 +72,7 @@ export function LedgerView({
   }
 
   function toggleSelect(id: string) {
-    setSelected(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]))
+    setSelected((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
   }
 
   /** 勾了就合订勾选的，没勾就按当前筛选条件取前 20 题 */
@@ -86,7 +86,7 @@ export function LedgerView({
         : await exportFilteredPdf({ labels, days: 0, limit: PAGE_SIZE })
       setPdfNotice(
         outcome.degraded
-          ? '已生成可打印页面（当前环境未装 Chrome/Edge，服务端降级为 HTML），可用浏览器打印成 PDF。'
+          ? '已生成可打印页面（本机未装 Chrome/Edge，服务端降级为 HTML），可用浏览器打印成 PDF。'
           : `已生成合订 PDF（${outcome.record.scope_count} 题${
               outcome.record.pages ? ` · ${outcome.record.pages} 页` : ''
             }），下载已开始。`,
@@ -155,18 +155,15 @@ export function LedgerView({
       </div>
 
       <div className="row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-        <span className="hint">{selected.length ? `已选 ${selected.length} 题` : '勾选题目可合订成一份 PDF'}</span>
+        <span className="hint">
+          {selected.length ? `已选 ${selected.length} 题` : '勾选题目可合订成一份 PDF'}
+        </span>
         {selected.length > 0 && (
           <button className="btn btn-sm" onClick={() => setSelected([])}>
             清空选择
           </button>
         )}
-        <button
-          className="btn btn-sm btn-primary"
-          style={{ marginLeft: 'auto' }}
-          onClick={() => void exportBooks()}
-          disabled={pdfBusy}
-        >
+        <button className="btn btn-sm btn-primary" style={{ marginLeft: 'auto' }} onClick={() => void exportBooks()} disabled={pdfBusy}>
           {pdfBusy ? <Spinner /> : null}
           {pdfBusy ? '生成中…' : selected.length ? `合订 PDF（${selected.length} 题）` : '按筛选导出 PDF'}
         </button>
@@ -209,7 +206,9 @@ export function LedgerView({
                 </div>
                 <div className="ledger-stem">{r.stem || '（无题干摘要）'}</div>
                 <div className="ledger-meta">
-                  <span>{r.source_type === 'bank' ? '题库' : '模型解答'}</span>
+                  <span>
+                    {r.source_type === 'bank' ? '题库' : r.source_type === 'official_web' ? '官方题源' : '模型解答'}
+                  </span>
                   {r.first_error_step != null && <span>首错步 第 {r.first_error_step} 步</span>}
                   <span>复习 {r.review_count} 次</span>
                   {r.copy_count > 0 && <span>补做 {r.copy_count} 次</span>}

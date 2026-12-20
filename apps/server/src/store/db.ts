@@ -6,53 +6,323 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { APP_ROOT, ensureDirs } from '../env'
 import { lessonRequests, runtime, currentRequest } from '../host'
 import { ApiError } from '../lib/errors'
-import type { ConfirmedSolution, GradeResult, LocateResult, RecognizeResult, TaskState } from '../types'
+import type { ConfirmedSolution, DirectAnswerRec, GradeResult, LocateResult, RecognizeResult, TaskState } from '../types'
 
 export interface UserRec {
-  user_id: string; email: string; display_name: string; password_hash: string; password_salt: string; created_at: string
-  token_version?: number; refresh_jti?: string | null
+  user_id: string
+  /** 本站账户名（登录用；6–15 位字母/数字/下划线/中文；旧邮箱账号迁移时自动生成） */
+  username: string
+  /** 历史字段：邮箱仅保留兼容旧数据，已不作为登录入口 */
+  email?: string
+  display_name: string
+  password_hash: string
+  password_salt: string
+  created_at: string
+  /** 令牌版本：递增即让该用户已签发的 access/refresh 全部失效 */
+  token_version?: number
+  /** 当前有效 refresh 的 jti 哈希（轮换后旧 refresh 立即失效；兼容旧字段，仅保留最近一条） */
+  refresh_jti?: string | null
+  /** 多设备并存：每个设备一条 refresh 记录（新方案，优先读这个） */
+  refresh_jtis?: { hash: string; created_at: string }[]
+  /** 已同意的用户协议版本与时间（登录/注册时勾选） */
+  consent_terms_version?: string | null
+  consented_at?: string | null
 }
+
 export interface ImageRec {
-  image_id: string; owner_id: string; file: string; uri: string; width: number; height: number; bytes: number
-  sha256: string; phash: string | null; mime: string; sample_id: string | null; is_exam_question: boolean; created_at: string
+  image_id: string
+  owner_id: string
+  file: string
+  uri: string
+  width: number
+  height: number
+  bytes: number
+  sha256: string
+  phash: string | null
+  mime: string
+  sample_id: string | null
+  is_exam_question: boolean
+  created_at: string
 }
+
 export interface RecognitionRec extends RecognizeResult {
-  image_id: string; owner_id: string; sample_id: string | null; created_at: string
+  image_id: string
+  owner_id: string
+  sample_id: string | null
+  created_at: string
 }
+
 export interface GradingRec {
-  task_id: string; confirm_id: string; owner_id: string; result: GradeResult
-  derivation: { text: string; latex: string | null }[]; created_at: string
-  source?: 'ocr' | 'copy'; copied_from?: string | null
+  task_id: string
+  confirm_id: string
+  owner_id: string
+  result: GradeResult
+  derivation: { text: string; latex: string | null }[]
+  created_at: string
+  /** T1：批改时的知识标签快照（旧数据缺省时回退 locate） */
+  knowledge_points?: string[]
+  /** ocr=常规批改；copy=复制错题补做（不进台账卡片、不建复习计划） */
+  source?: 'ocr' | 'copy'
+  /** 复制错题指向的原批改 task_id */
+  copied_from?: string | null
+  /** 多题子题 id（q1/q2…） */
+  sub_id?: string | null
+  /** 题型（单题旧记录可为空） */
+  question_type?: string | null
+  /** steps=常规分步批改；direct=直接答案解析（预留，默认不写入） */
+  grading_mode?: 'steps' | 'direct'
+  /** 用户手动标记的错误步骤序号（AI 步骤 1…N，即 node_id 数字号）；不参与判分 */
+  wrong_steps?: number[]
 }
-export interface NoteRec { grade_task_id: string; owner_id: string; note: string; updated_at: string }
-export interface LocateRec { confirm_id: string; owner_id: string; result: LocateResult; created_at: string }
+
+export interface NoteRec {
+  grade_task_id: string
+  owner_id: string
+  note: string
+  updated_at: string
+}
+
+export interface LocateRec {
+  confirm_id: string
+  owner_id: string
+  result: LocateResult
+  created_at: string
+}
+
 export interface RecordSummary {
-  task_id: string; created_at: string; overall: string; primary_label: string | null; first_error_step: number | null
-  question_id: string | null; method: string; stem_snippet: string; source_type: string
+  task_id: string
+  created_at: string
+  overall: string
+  primary_label: string | null
+  first_error_step: number | null
+  question_id: string | null
+  method: string
+  stem_snippet: string
+  source_type: string
 }
+
+/* ------------------------------ V4 增量记录类型 ----------------------------- */
+
 export interface ReviewScheduleRec {
-  grade_task_id: string; owner_id: string; question_id: string | null; stage: number; due_at: string
-  last_reviewed_at: string | null; review_count: number; status: string; created_at: string
+  grade_task_id: string
+  owner_id: string
+  question_id: string | null
+  stage: number
+  due_at: string
+  last_reviewed_at: string | null
+  review_count: number
+  status: string
+  created_at: string
 }
+
 export interface ReviewAttemptRec {
-  attempt_id: string; owner_id: string; grade_task_id: string; image_id: string | null; confirm_id: string | null
+  attempt_id: string
+  owner_id: string
+  grade_task_id: string
+  image_id: string | null
+  confirm_id: string | null
   node_judgement: { node_id: string; verdict: string; evidence: string; judge_mode?: string }[]
-  overall: string; stage_before: number | null; stage_after: number | null; created_at: string
+  overall: string
+  stage_before: number | null
+  stage_after: number | null
+  created_at: string
 }
+
 export interface FeynmanSessionRec {
-  session_id: string; owner_id: string; grade_task_id: string; question_id: string | null; template_version: string
-  state: 'pending' | 'reviewing' | 'mastered'; rounds_planned: number; rounds_done: number
-  mastery_confidence: number | null; mastery_probability: number | null; memorized_recitation: boolean
-  patched: boolean; created_at: string; finished_at: string | null
+  session_id: string
+  owner_id: string
+  grade_task_id: string
+  question_id: string | null
+  template_version: string
+  state: 'pending' | 'reviewing' | 'mastered'
+  rounds_planned: number
+  rounds_done: number
+  mastery_confidence: number | null
+  mastery_probability: number | null
+  memorized_recitation: boolean
+  patched: boolean
+  created_at: string
+  finished_at: string | null
 }
+
 export interface FeynmanRoundRec {
-  round_id: string; session_id: string; idx: number; q_text: string; q_template_id: string | null; a_text: string | null
-  input_mode: 'text' | 'voice' | null; round_kind: 'ask' | 'reask'; reask_of: string | null; probe_type: string | null
-  jargon_flag: boolean; score: { concept: number; condition: number; causality: number; completeness: number } | null
-  verdict: string | null; effective_verdict: string | null; gap: string | null; created_at: string
-  /** 语音作答对应的 ASR 转写记录 id（asr_utterances.utterance_id） */
+  round_id: string
+  session_id: string
+  idx: number
+  q_text: string
+  q_template_id: string | null
+  a_text: string | null
+  input_mode: 'text' | 'voice' | null
+  /** 学生复做的解题过程照片（仅存档对照，不参与本轮评分；旧记录缺省为 null） */
+  image_id?: string | null
+  /** rdfz：语音作答对应的 ASR 转写记录 id（asr_utterances.utterance_id） */
   audio_ref?: string | null
+  round_kind: 'ask' | 'reask'
+  reask_of: string | null
+  probe_type: string | null
+  jargon_flag: boolean
+  score: { concept: number; condition: number; causality: number; completeness: number } | null
+  verdict: string | null
+  effective_verdict: string | null
+  gap: string | null
+  created_at: string
 }
+
+export interface ReviewStateRec {
+  owner_id: string
+  scope: 'question' | 'node'
+  target_id: string
+  state: 'pending' | 'reviewing' | 'mastered'
+  mastery_confidence: number | null
+  consecutive_fail: number
+  memorized_flag: boolean
+  updated_at: string
+}
+
+/** 题级标准解（按 question_id 归并，保证同一道题每次判分标准一致） */
+export interface QuestionSolutionRec {
+  question_id: string
+  stem: string
+  method: string
+  answer: string
+  nodes: unknown[]
+  derivation: { text: string; latex: string | null }[]
+  updated_at: string
+}
+
+export interface PdfRecordRec {
+  pdf_id: string
+  owner_id: string
+  kind: 'single' | 'bundle'
+  scope: string[]
+  status: string
+  url: string | null
+  pages: number | null
+  bytes: number | null
+  content_hash: string | null
+  template_version: string
+  render_version: string
+  data_version: number
+  generated_at: string
+  error: string | null
+}
+
+export interface BatchRec {
+  batch_id: string
+  owner_id: string
+  source_type: 'pdf' | 'images'
+  page_count: number
+  status: string
+  payload: any
+  created_at: string
+}
+
+export interface BatchCandidateRec {
+  cand_id: string
+  batch_id: string
+  owner_id: string
+  page_idx: number
+  bbox: [number, number, number, number]
+  question_no: string | null
+  stem_text: string
+  stem_hash: string
+  dup_of: string | null
+  ocr_conf: number
+  kg: string[]
+  state: 'pending' | 'accepted' | 'skipped' | 'merged'
+  question_id: string | null
+  created_at: string
+}
+
+/* ---------------------------- 下一迭代：公共题池 ---------------------------- */
+
+/** 用户题目写回题库（全站共享；owner_id 仅作贡献者留痕，不做可见性隔离） */
+export interface UserQuestionRec {
+  uq_id: string
+  /** 首个提交者；继续被命中不再改主 */
+  owner_id: string
+  question_id: string | null
+  stem: string
+  stem_plain: string
+  /** sha256(normText(stem_plain))，完全相同判定用 */
+  stem_hash: string
+  knowledge_points: string[]
+  standard_solution: { method: string; nodes: any[]; answer: string }
+  full_derivation: { text: string; latex: string | null }[]
+  source: { type: 'user_submitted'; url: string | null; license_note: string }
+  hit_count: number
+  created_at: string
+}
+
+/** 复制错题的一次补做记录（归属原题，不新增错题卡片） */
+export interface CopyAttemptRec {
+  copy_id: string
+  owner_id: string
+  /** 原批改 task_id */
+  grade_task_id: string
+  question_id: string | null
+  stem: string
+  knowledge_points: string[]
+  image_id: string | null
+  steps_count: number
+  grading: GradeResult | null
+  created_at: string
+}
+
+/** 费曼追问：首次批改时生成并存入台账，仅服务端使用（不对用户展示原文） */
+export interface FeynmanProbeRec {
+  probe_id: string
+  owner_id: string
+  grade_task_id: string
+  question_id: string | null
+  probe_text: string
+  target_error: string
+  key_idea: string
+  difficulty: 1 | 2 | 3
+  probe_type: string
+  source: 'ai' | 'template'
+  template_id: string | null
+  created_at: string
+  /** T2：来源——首次批改定向生成（grade）还是识别期探针池补足（pool） */
+  origin?: 'grade' | 'pool'
+  pool_probe_id?: string | null
+  /** Q1：被标错步作为追问靶点时，记录的 AI 步骤序号（1…N）；无标记/普通探针为空 */
+  target_step?: number | null
+}
+
+/** T2：题目级费曼探针池（识别期预生成，不依赖具体错因；原文只服务端可见） */
+export interface FeynmanProbePoolRec {
+  pool_id: string
+  owner_id: string
+  recognition_task_id: string
+  stem_hash: string
+  question_id: string | null
+  probe_text: string
+  target_error: string
+  key_idea: string
+  difficulty: 1 | 2 | 3
+  probe_type: string
+  source: 'ai' | 'template'
+  created_at: string
+}
+
+/** T3/T4：类似题推荐缓存（按 grade_task_id 归属，TTL 由 expires_at 控制） */
+export interface SimilarRecommendationRec {
+  grade_task_id: string
+  owner_id: string
+  question_id: string | null
+  knowledge_points: string[]
+  topic: string | null
+  bank_result: unknown
+  online_result: unknown | null
+  fallback: unknown | null
+  created_at: string
+  expires_at: string
+  /** 在线失败缓存截止时间（5 分钟内不重试） */
+  online_failed_until?: string | null
+}
+
+/** rdfz：语音转写落库记录（ASR 原文 + 音频归档指针，主库无此表） */
 export interface AsrUtteranceRec {
   utterance_id: string; owner_id: string
   text: string; model: string
@@ -63,35 +333,7 @@ export interface AsrUtteranceRec {
   session_id: string | null; round_id: string | null
   created_at: string; archived_at: string | null
 }
-export interface ReviewStateRec {
-  owner_id: string; scope: 'question' | 'node'; target_id: string; state: 'pending' | 'reviewing' | 'mastered'
-  mastery_confidence: number | null; consecutive_fail: number; memorized_flag: boolean; updated_at: string
-}
-export interface PdfRecordRec {
-  pdf_id: string; owner_id: string; kind: 'single' | 'bundle'; scope: string[]; status: string; url: string | null
-  pages: number | null; bytes: number | null; content_hash: string | null; template_version: string; render_version: string
-  data_version: number; generated_at: string; error: string | null
-}
-export interface BatchRec {
-  batch_id: string; owner_id: string; source_type: 'pdf' | 'images'; page_count: number; status: string; payload: any; created_at: string
-}
-export interface BatchCandidateRec {
-  cand_id: string; batch_id: string; owner_id: string; page_idx: number; bbox: [number, number, number, number]
-  question_no: string | null; stem_text: string; stem_hash: string; dup_of: string | null; ocr_conf: number; kg: string[]
-  state: 'pending' | 'accepted' | 'skipped' | 'merged'; question_id: string | null; created_at: string
-}
-export interface CopyAttemptRec {
-  copy_id: string; owner_id: string; grade_task_id: string
-  question_id: string | null; stem: string; knowledge_points: string[]
-  image_id: string | null; steps_count: number; grading: GradeResult | null; created_at: string
-}
-export interface FeynmanProbeRec {
-  probe_id: string; owner_id: string; grade_task_id: string; question_id: string | null
-  probe_text: string; target_error: string; key_idea: string; difficulty: 1 | 2 | 3
-  probe_type: string; source: 'ai' | 'template'; template_id: string | null; created_at: string
-}
 
-type GradeFilter = { labels?: string[]; overall?: string; limit?: number; offset?: number }
 const tableKeys: Record<string, string[]> = {
   users: ['user_id'], images: ['image_id'], tasks: ['task_id'], recognitions: ['task_id'],
   confirmations: ['confirm_id'], locates: ['confirm_id'], gradings: ['task_id'], notes: ['grade_task_id'],
@@ -99,6 +341,9 @@ const tableKeys: Record<string, string[]> = {
   feynman_rounds: ['round_id'], review_states: ['owner_id', 'scope', 'target_id'], pdf_records: ['pdf_id'],
   batches: ['batch_id'], batch_candidates: ['cand_id'], copy_attempts: ['copy_id'], feynman_probes: ['probe_id'],
   asr_utterances: ['utterance_id'],
+  /* 主库 V0.7+ 新增表 */
+  question_solutions: ['question_id'], user_questions: ['uq_id'], feynman_probe_pool: ['pool_id'],
+  similar_recommendations: ['grade_task_id'], direct_answers: ['task_id', 'sub_id'],
 }
 const tables = Object.keys(tableKeys)
 function rowKey(table: string, row: any): string {
@@ -214,13 +459,13 @@ class Repo {
   seedDemoUser(): UserRec {
     return this.findUserByEmail('demo@cuoti.local') ?? this.createUser({ email: 'demo@cuoti.local', display_name: '演示同学', password: 'demo1234', user_id: 'u_demo' })
   }
-  findUserByEmail(email: string): UserRec | undefined { return this.data.users.find((u: UserRec) => u.email.toLowerCase() === email.toLowerCase()) }
+  findUserByEmail(email: string): UserRec | undefined { return this.data.users.find((u: UserRec) => (u.email ?? '').toLowerCase() === email.toLowerCase()) }
   findUserByEmailInsensitive(email: string): UserRec | undefined { return this.findUserByEmail(email) }
   findUserById(id: string): UserRec | undefined { return this.byId('users', 'user_id', id) }
   createUser(input: { email: string; display_name: string; password: string; user_id?: string }): UserRec {
     const salt = crypto.randomBytes(16).toString('hex')
     const rec: UserRec = { user_id: input.user_id ?? `u_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
-      email: input.email.trim(), display_name: input.display_name.trim() || input.email.split('@')[0],
+      username: input.email.trim(), email: input.email.trim(), display_name: input.display_name.trim() || input.email.split('@')[0],
       password_hash: hashPassword(input.password, salt), password_salt: salt, created_at: nowIso() }
     this.tx(() => this.data.users.push(rec))
     return rec
@@ -257,35 +502,121 @@ class Repo {
   getLocate(id: string): LocateResult | undefined { return this.byId('locates', 'confirm_id', id)?.result }
   insertGrading(rec: GradingRec, stemSnippet: string) {
     const r = rec.result
-    this.put('gradings', 'task_id', { ...rec, overall: r.overall, primary_label: r.error_localization.primary_label,
-      first_error_step: r.error_localization.first_error_step, question_id: r.provenance.question_id,
-      method: r.method, stem_snippet: stemSnippet, source_type: r.provenance.source_type })
+    const row = {
+      task_id: rec.task_id,
+      confirm_id: rec.confirm_id,
+      owner_id: rec.owner_id,
+      overall: r.overall,
+      primary_label: r.error_localization.primary_label,
+      first_error_step: r.error_localization.first_error_step,
+      question_id: r.provenance.question_id,
+      method: r.method,
+      stem_snippet: stemSnippet,
+      source_type: r.provenance.source_type,
+      result: r,
+      derivation: rec.derivation,
+      created_at: rec.created_at,
+      source: rec.source ?? 'ocr',
+      copied_from: rec.copied_from ?? null,
+      sub_id: rec.sub_id ?? null,
+      question_type: rec.question_type ?? null,
+      knowledge_points: rec.knowledge_points ?? [],
+      grading_mode: rec.grading_mode ?? 'steps',
+      wrong_steps: Array.isArray(rec.wrong_steps) ? [...rec.wrong_steps] : [],
+    }
+    this.tx(() => {
+      const i = this.data.gradings.findIndex((g: any) => g.task_id === rec.task_id)
+      if (i >= 0) this.data.gradings[i] = row
+      else this.data.gradings.push(row)
+    })
   }
-  private filteredGradings(owner: string, opts: GradeFilter = {}): any[] {
-    return this.data.gradings.filter((r: any) => r.owner_id === owner && (r.source ?? 'ocr') !== 'copy')
-      .filter((r: any) => !opts.labels?.length || opts.labels.includes(r.primary_label))
-      .filter((r: any) => !opts.overall || opts.overall === r.overall)
+
+  countGradings(owner_id: string, opts: { labels?: string[]; overall?: string } = {}): number {
+    return this.data.gradings
+      .filter((r: any) => r.owner_id === owner_id && (r.source ?? 'ocr') !== 'copy')
+      .filter((r: any) => (opts.labels?.length ? opts.labels.includes(r.primary_label) : true))
+      .filter((r: any) => (opts.overall ? r.overall === opts.overall : true)).length
   }
-  countGradings(owner: string, opts: GradeFilter = {}): number { return this.filteredGradings(owner, opts).length }
-  getGrading(id: string): GradingRec | undefined { return this.byId('gradings', 'task_id', id) }
-  findGradingByConfirm(id: string, owner: string): GradingRec | undefined { return this.data.gradings.find((r: GradingRec) => r.confirm_id === id && r.owner_id === owner) }
-  listGradings(owner: string, opts: GradeFilter = {}): RecordSummary[] {
+
+  private gradingView(r: any): GradingRec {
+    return {
+      task_id: r.task_id,
+      confirm_id: r.confirm_id,
+      owner_id: r.owner_id,
+      result: r.result,
+      derivation: r.derivation,
+      created_at: r.created_at,
+      knowledge_points: r.knowledge_points ?? [],
+      source: r.source ?? 'ocr',
+      copied_from: r.copied_from ?? null,
+      sub_id: r.sub_id ?? null,
+      question_type: r.question_type ?? null,
+      grading_mode: r.grading_mode ?? 'steps',
+      // 旧数据无此字段时按空数组处理
+      wrong_steps: Array.isArray(r.wrong_steps) ? r.wrong_steps : [],
+    }
+  }
+
+  getGrading(task_id: string): GradingRec | undefined {
+    const r = this.byId('gradings', 'task_id', task_id)
+    return r ? this.gradingView(r) : undefined
+  }
+
+  findGradingByConfirm(confirm_id: string, owner_id: string): GradingRec | undefined {
+    const r = this.data.gradings.find((g: any) => g.confirm_id === confirm_id && g.owner_id === owner_id)
+    return r ? this.gradingView(r) : undefined
+  }
+
+  /** 写入错误步骤标记（仅展示状态，不改 result / 判分字段） */
+  setWrongSteps(task_id: string, owner_id: string, wrong_steps: number[]): GradingRec | undefined {
+    const row = this.data.gradings.find((g: any) => g.task_id === task_id && g.owner_id === owner_id)
+    if (!row) return undefined
+    this.tx(() => {
+      row.wrong_steps = [...wrong_steps]
+    })
+    return this.getGrading(task_id)
+  }
+
+  listGradings(owner_id: string, opts: { labels?: string[]; overall?: string; limit?: number; offset?: number } = {}): RecordSummary[] {
+    const limit = Math.min(10000, opts.limit ?? 50)
     const offset = Math.max(0, opts.offset ?? 0)
-    return this.filteredGradings(owner, opts).sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
-      .slice(offset, offset + Math.min(10000, opts.limit ?? 50)).map(r => ({ task_id: r.task_id, created_at: r.created_at,
-        overall: r.overall, primary_label: r.primary_label, first_error_step: r.first_error_step, question_id: r.question_id,
-        method: r.method, stem_snippet: r.stem_snippet, source_type: r.source_type }))
+    return this.data.gradings
+      .filter((r: any) => r.owner_id === owner_id && (r.source ?? 'ocr') !== 'copy')
+      .filter((r: any) => (opts.labels?.length ? opts.labels.includes(r.primary_label) : true))
+      .filter((r: any) => (opts.overall ? r.overall === opts.overall : true))
+      .sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
+      .slice(offset, offset + limit)
+      .map((r: any) => ({
+        task_id: r.task_id,
+        created_at: r.created_at,
+        overall: r.overall,
+        primary_label: r.primary_label,
+        first_error_step: r.first_error_step,
+        question_id: r.question_id,
+        method: r.method,
+        stem_snippet: r.stem_snippet,
+        source_type: r.source_type,
+      }))
   }
-  labelCounts(owner: string): { label: string; count: number }[] {
-    const counts = new Map<string, number>()
-    for (const r of this.filteredGradings(owner)) if (r.primary_label) counts.set(r.primary_label, (counts.get(r.primary_label) ?? 0) + 1)
-    return [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count)
+
+  labelCounts(owner_id: string): { label: string; count: number }[] {
+    const map = new Map<string, number>()
+    for (const r of this.data.gradings) {
+      if (r.owner_id !== owner_id || !r.primary_label || (r.source ?? 'ocr') === 'copy') continue
+      map.set(r.primary_label, (map.get(r.primary_label) ?? 0) + 1)
+    }
+    return [...map.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count)
   }
-  overallCounts(owner: string): { overall: string; count: number }[] {
-    const counts = new Map<string, number>()
-    for (const r of this.filteredGradings(owner)) counts.set(r.overall, (counts.get(r.overall) ?? 0) + 1)
-    return [...counts].map(([overall, count]) => ({ overall, count }))
+
+  overallCounts(owner_id: string): { overall: string; count: number }[] {
+    const map = new Map<string, number>()
+    for (const r of this.data.gradings) {
+      if (r.owner_id !== owner_id || (r.source ?? 'ocr') === 'copy') continue
+      map.set(r.overall, (map.get(r.overall) ?? 0) + 1)
+    }
+    return [...map.entries()].map(([overall, count]) => ({ overall, count }))
   }
+
   getNote(id: string): NoteRec | undefined { return this.byId('notes', 'grade_task_id', id) }
   upsertNote(id: string, owner: string, note: string) { this.put('notes', 'grade_task_id', { grade_task_id: id, owner_id: owner, note, updated_at: nowIso() }) }
   ensureSchedule(id: string, owner: string, question: string | null, dueAt?: string) {
@@ -377,6 +708,83 @@ class Repo {
   }
   hasProbes(owner: string, gradeTaskId: string): boolean {
     return this.data.feynman_probes.some((r: FeynmanProbeRec) => r.owner_id === owner && r.grade_task_id === gradeTaskId)
+  }
+
+  /* ===================== 主库 V0.7+ 新增存储方法 ===================== */
+
+  /** 题级标准解：同一 question_id 的解答只存一份，复做/再次上传都复用它 */
+  upsertQuestionSolution(rec: QuestionSolutionRec) {
+    this.tx(() => {
+      const list = this.data.question_solutions as QuestionSolutionRec[]
+      const i = list.findIndex((r) => r.question_id === rec.question_id)
+      if (i >= 0) list[i] = { ...rec }
+      else list.push({ ...rec })
+    })
+  }
+  getQuestionSolution(questionId: string): QuestionSolutionRec | undefined {
+    return this.byId('question_solutions', 'question_id', questionId)
+  }
+
+  insertUserQuestion(rec: UserQuestionRec) {
+    this.tx(() => {
+      const i = this.data.user_questions.findIndex((r: UserQuestionRec) => r.uq_id === rec.uq_id)
+      if (i >= 0) this.data.user_questions[i] = { ...rec }
+      else this.data.user_questions.push({ ...rec })
+    })
+  }
+  findUserQuestionByStemHash(stem_hash: string): UserQuestionRec | undefined {
+    return this.data.user_questions.find((r: UserQuestionRec) => r.stem_hash === stem_hash)
+  }
+  listUserQuestions(): UserQuestionRec[] {
+    return this.data.user_questions.slice()
+  }
+  bumpUserQuestionHit(uq_id: string) {
+    const cur = this.data.user_questions.find((r: UserQuestionRec) => r.uq_id === uq_id)
+    if (!cur) return
+    this.tx(() => { cur.hit_count = Number(cur.hit_count ?? 0) + 1 })
+  }
+
+  /* ---------------- T2：题目级探针池 ---------------- */
+  insertPoolProbe(rec: FeynmanProbePoolRec) {
+    this.tx(() => this.data.feynman_probe_pool.push({ ...rec }))
+  }
+  listPoolProbes(owner_id: string, stem_hash: string): FeynmanProbePoolRec[] {
+    return (this.data.feynman_probe_pool as FeynmanProbePoolRec[])
+      .filter((r) => r.owner_id === owner_id && r.stem_hash === stem_hash)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.pool_id.localeCompare(b.pool_id))
+  }
+  listPoolProbesByTask(owner_id: string, recognition_task_id: string): FeynmanProbePoolRec[] {
+    return (this.data.feynman_probe_pool as FeynmanProbePoolRec[])
+      .filter((r) => r.owner_id === owner_id && r.recognition_task_id === recognition_task_id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.pool_id.localeCompare(b.pool_id))
+  }
+  hasPoolProbes(owner_id: string, stem_hash: string): boolean {
+    return (this.data.feynman_probe_pool as FeynmanProbePoolRec[]).some((r) => r.owner_id === owner_id && r.stem_hash === stem_hash)
+  }
+
+  /* ---------------- T3/T4：类似题推荐缓存 ---------------- */
+  getSimilarRec(grade_task_id: string): SimilarRecommendationRec | undefined {
+    return (this.data.similar_recommendations as SimilarRecommendationRec[]).find((r) => r.grade_task_id === grade_task_id)
+  }
+  upsertSimilarRec(rec: SimilarRecommendationRec) {
+    this.tx(() => {
+      const list = this.data.similar_recommendations as SimilarRecommendationRec[]
+      const i = list.findIndex((r) => r.grade_task_id === rec.grade_task_id)
+      if (i >= 0) list[i] = { ...rec }
+      else list.push({ ...rec })
+    })
+  }
+
+  /* ======================= 选择题/填空题：直接答案解析 ======================= */
+  insertDirectAnswer(rec: DirectAnswerRec) {
+    this.tx(() => {
+      const i = this.data.direct_answers.findIndex((r: DirectAnswerRec) => r.task_id === rec.task_id && r.sub_id === rec.sub_id)
+      if (i >= 0) this.data.direct_answers[i] = { ...rec }
+      else this.data.direct_answers.push({ ...rec })
+    })
+  }
+  getDirectAnswer(task_id: string, sub_id: string): DirectAnswerRec | undefined {
+    return this.data.direct_answers.find((r: DirectAnswerRec) => r.task_id === task_id && r.sub_id === sub_id)
   }
 }
 

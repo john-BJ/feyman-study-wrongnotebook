@@ -30,11 +30,14 @@ export default async function metaRoutes(app: FastifyInstance) {
         review_scheduling: true,
         feynman_followup: true,
         pdf_archive: true,
-        similar_questions: false,
+        similar_questions: true,
         asr: asrConfigured(),
         local_auth: env.authMode !== 'platform',
         api_keys: env.apiKeysEnabled,
         archive: env.archiveMode,
+        /** 主库 V0.7+ 新增：权威题源/联网补充在 rdfz.ai 托管容器默认关闭（需显式 env 开启） */
+        official: env.official.enabled,
+        similar_online: env.similar.online.enabled,
       },
     }
   })

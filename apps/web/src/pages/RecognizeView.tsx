@@ -1,129 +1,138 @@
 import { useEffect, useState } from 'react'
 import type { FlowApi } from '../store/useFlow'
-import { Icon, type IconName } from '../components/Icons'
+import { CheckIcon } from '../components/Icons'
+import { Spinner } from '../components/ui'
 
-const STEPS: { key: string; title: string; desc: string; icon: IconName }[] = [
-  { key: 'upload', title: '上传并优化照片', desc: '校正方向、裁掉框外内容、压缩到合适尺寸', icon: 'upload' },
-  { key: 'ocr', title: '识别题干与公式', desc: '印刷体通道读取题目，公式还原为 LaTeX', icon: 'pen' },
-  { key: 'hand', title: '识别手写步骤', desc: '手写通道读出你的每一步解答', icon: 'listChecks' },
-  { key: 'merge', title: '生成确认清单', desc: '两路互校，标出需要你裁定的冲突', icon: 'shield' },
+/** 识别阶段（与后端 stage 文案并行；仅作节奏展示，不影响业务判定） */
+const STAGES = [
+  { label: '印刷体与手写同时识别', at: 18, note: '两条通道并行起跑，互不等待' },
+  { label: '手写识别与全量转写', at: 45, note: '先转写学生全部书写，不预先合并步骤' },
+  { label: '官方解答检索（后台）', at: 62, note: '权威题库按优先级：学科网 / 菁优网 / 组卷网等' },
+  { label: '按学生逻辑分步', at: 78, note: '按书写逻辑合并为若干步' },
+  { label: '双通道互校', at: 86, note: '逐字符 / 逐公式 / 逐切片比对' },
+  { label: '整理确认页', at: 96, note: '标注待核对项与冲突' },
 ]
 
 const TIPS = [
-  '公式里的上下标和负号最容易识别错，下一步请逐条核对。',
-  '带涂改的步骤会被单独标出，不会直接进入批改。',
-  '题目和你的解答都会识别；确认之前，识别结果不会生效。',
-  '识别完成后会自动进入确认页，不需要手动刷新。',
+  '拍题时把题干和你的解答放在同一张框里，框外内容不会被识别。',
+  '公式里的上标、下标和负号最容易认错，下一步可以逐条改。',
+  '选择题和填空题会直接给出答案与解析，不进入步骤确认。',
+  '识别通常需要十几秒，页面会自动进入下一步，无需重复点击。',
 ]
 
 export function RecognizeView({ flow }: { flow: FlowApi }) {
   const { state } = flow
   const [elapsed, setElapsed] = useState(0)
-  const [tipIndex, setTipIndex] = useState(0)
+  const [tipIdx, setTipIdx] = useState(0)
 
   useEffect(() => {
-    const timer = window.setInterval(() => setElapsed((v) => v + 1), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  useEffect(() => {
-    const timer = window.setInterval(() => setTipIndex((v) => (v + 1) % TIPS.length), 4200)
-    return () => window.clearInterval(timer)
+    const t = setInterval(() => setElapsed((v) => v + 1), 1000)
+    return () => clearInterval(t)
   }, [])
 
-  // 上传进度 100% 只代表浏览器发完了字节，服务端还在压缩/排队，此时仍算上传阶段
+  useEffect(() => {
+    const t = setInterval(() => setTipIdx((v) => (v + 1) % TIPS.length), 4200)
+    return () => clearInterval(t)
+  }, [])
+
+  const uploaded = Boolean(state.uploadMeta)
   const uploading = state.uploading && !state.uploadMeta
-  const stage = state.stageText || ''
-  let active = 0
-  if (!uploading) {
-    active = 1
-    if (state.task?.status === 'succeeded' || /整理|生成确认/.test(stage)) active = 3
-    else if (/手写|步骤/.test(stage) || (state.task?.progress ?? 0) >= 55) active = 2
-  }
-  const percent = uploading
-    ? Math.max(6, Math.min(24, Math.round(state.uploadPct * 0.24)))
-    : state.task?.status === 'succeeded'
-      ? 95
-      : state.task
-        ? Math.min(92, 26 + Math.round((state.task.progress || 20) * 0.66))
-        : 30
+  const task = state.task
+  const succeeded = task?.status === 'succeeded'
+  const taskProgress = task?.progress ?? 0
 
-  const headline = uploading
-    ? '正在上传并优化照片'
-    : state.task?.status === 'succeeded'
-      ? '识别完成，正在整理确认清单'
-      : '正在识别这道错题'
-  const subline = uploading
-    ? state.uploadPct >= 100
-      ? '照片已上传，正在等待服务端处理…'
-      : `已上传 ${state.uploadPct}% · 自动摆正并压缩，通常 1–2 秒`
-    : stage || '正在识别题干、公式与手写步骤'
+  let percent: number
+  if (!uploaded) percent = Math.max(2, Math.min(24, Math.round((state.uploadPct || 0) * 0.24)))
+  else if (succeeded) percent = 95
+  else percent = Math.min(95, 26 + Math.round(taskProgress * 0.66))
+
+  const title = !uploaded ? '正在上传原图' : succeeded ? '正在整理确认页' : '正在识别题目与手写步骤'
+  const statusLine = uploading
+    ? `正在上传原图${state.uploadPct ? ` · ${Math.round(state.uploadPct)}%` : ''}`
+    : !uploaded
+      ? '正在上传原图'
+      : !task
+        ? '照片已上传，正在等待服务端识别…'
+        : state.stageText || '正在识别题干与公式'
 
   return (
-    <div className="panel recognize-panel" aria-live="polite">
+    <div className="panel progress-wrap" aria-live="polite">
       <div className="recognize-grid">
-        <div className="recognize-visual" aria-hidden="true">
-          <div className="scan-stage">
-            <div className="scan-sheet">
-              <i className="scan-line" />
-              <div className="scan-text">
-                <i style={{ width: '72%' }} />
-                <i style={{ width: '88%' }} />
-                <i style={{ width: '54%' }} />
-                <i style={{ width: '80%' }} />
-                <i style={{ width: '64%' }} />
-                <i style={{ width: '42%' }} />
-              </div>
-              <div className="scan-focus" />
-            </div>
-            <span className="scan-badge scan-badge-a">
-              <Icon name="pen" size={13} /> 印刷体
-            </span>
-            <span className="scan-badge scan-badge-b">
-              <Icon name="listChecks" size={13} /> 手写
-            </span>
+        <div className="scan-art" aria-hidden="true">
+          <div className="scan-sheet">
+            <i className="scan-line" />
+            <i className="line w82" />
+            <i className="line w64" />
+            <i className="line w90" />
+            <i className="line w56" />
+            <i className="line w74" />
           </div>
+          <span className="scan-badge b1">印刷体 · 题目</span>
+          <span className="scan-badge b2">手写 · 步骤</span>
         </div>
 
-        <div className="recognize-body">
-          <div className="eyebrow">RECOGNIZING</div>
-          <h2>{headline}</h2>
-          <p className="recognize-sub">{subline}</p>
+        <div className="recognize-info">
+          <div className="eyebrow">识别中 · 请稍候</div>
+          <h2>{title}</h2>
+          <p className="recognize-status">
+            {statusLine} · 已用时 {elapsed}s
+          </p>
+          {uploaded && task && !succeeded && task.status === 'running' && elapsed >= 45 && (
+            <p className="hint" role="status">
+              模型仍在处理这张照片（复杂手写题通常需要 1–2 分钟），请勿关闭页面；超时会提示重试并保留照片。
+            </p>
+          )}
 
-          <div className="rec-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <div
+            className="bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-label="识别进度"
+          >
             <i style={{ width: `${percent}%` }} />
           </div>
-          <div className="rec-progress-meta">
-            <span>
-              <Icon name="clock" size={14} /> 已用时 {elapsed}s
+          <div className="spread">
+            <span className="hint">
+              <Spinner /> {task ? '长任务异步执行，页面会自动更新' : '上传完成后自动开始识别'}
             </span>
             <span className="mono">{percent}%</span>
           </div>
 
-          <ol className="rec-steps">
-            {STEPS.map((s, i) => {
-              const status = i < active ? 'done' : i === active ? 'active' : ''
+          <div className="stage-list">
+            <div className={`stage-item${uploaded ? ' done' : ' active'}`}>
+              <span className="tick">{uploaded ? <CheckIcon size={15} /> : '·'}</span>
+              <span style={{ flex: 1 }}>上传原图</span>
+              <span className="hint">完整上传所见照片，不裁剪、不压缩</span>
+            </div>
+            {STAGES.map((s, i) => {
+              const prevAt = i > 0 ? STAGES[i - 1].at : 0
+              const done = uploaded && (succeeded ? i < STAGES.length - 1 : taskProgress >= s.at)
+              const active =
+                uploaded && !done && (succeeded ? i === STAGES.length - 1 : !task || taskProgress >= prevAt)
               return (
-                <li key={s.key} className={`rec-step ${status}`}>
-                  <span className="rec-step-dot">{i < active ? <Icon name="check" size={13} strokeWidth={2.4} /> : i + 1}</span>
-                  <div className="rec-step-text">
-                    <strong>{s.title}</strong>
-                    <span>{s.desc}</span>
-                  </div>
-                  {i === active && <span className="rec-step-live">进行中</span>}
-                </li>
+                <div key={s.label} className={`stage-item${done ? ' done' : active ? ' active' : ''}`}>
+                  <span className="tick">{done ? <CheckIcon size={15} /> : active ? <Spinner /> : ''}</span>
+                  <span style={{ flex: 1 }}>{s.label}</span>
+                  <span className="hint">{s.note}</span>
+                </div>
               )
             })}
-          </ol>
-
-          <div className="rec-tip" key={tipIndex}>
-            <Icon name="bulb" size={15} /> {TIPS[tipIndex]}
           </div>
 
-          <div className="rec-foot">
-            <button className="btn btn-ghost" onClick={flow.reset}>
-              <Icon name="arrowLeft" size={15} /> 取消，返回重选
+          <div className="recognize-tip" key={tipIdx}>
+            <span className="tip-label">小贴士</span>
+            {TIPS[tipIdx]}
+          </div>
+
+          <div className="recognize-actions">
+            <button className="btn" onClick={flow.reset}>
+              取消，返回重选
             </button>
-            <span className="hint">识别完成后会自动进入确认页</span>
+            <span className="hint">
+              {state.redoOf ? '这是复做：识别后只按节点判题，不再首次批改。' : '识别结果不会直接生效，下一步需要你逐条确认。'}
+            </span>
           </div>
         </div>
       </div>

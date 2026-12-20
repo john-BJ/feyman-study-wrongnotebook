@@ -2,7 +2,7 @@
  * 拍摄框选 / 追问预生成 / 导出 / 复制错题 —— 宿主上下文验收（P2 + P3）。
  *
  * 覆盖：
- *   P2-2 上传段走 normalizeForVision：响应带 cropped / auto_trimmed / normalize_ms
+ *   P2-2 上传段（V0.9.2 起改为原图直传）：响应带 image_id/尺寸/字节数，不再做服务端裁剪预处理
  *   P2-4 批改落库后生成追问（模型不可用时降级模板），费曼会话优先读台账追问且不下发原文
  *   P3   数据导出只含本人数据；复制错题带出题干、沿用标准解判题、不新增台账卡片
  *   隔离 两个 studentId 交叉请求一律 404 / 空结果
@@ -229,16 +229,13 @@ async function main() {
     }
   })
 
-  console.log('== P2-2 上传：框选留痕与确定性预处理 ==')
+  console.log('== P2-2 上传：原图直传（V0.9.2 口径） ==')
   check('上传返回 200', ownerRun.uploadStatus === 200, `${ownerRun.uploadStatus} ${JSON.stringify(ownerRun.upload)}`)
-  check('cropped 留痕为 true', ownerRun.upload.cropped === true, String(ownerRun.upload.cropped))
-  check('normalize_ms 为数字', typeof ownerRun.upload.normalize_ms === 'number', String(ownerRun.upload.normalize_ms))
-  check(
-    '长边不超过 1600',
-    Math.max(ownerRun.upload.width ?? 0, ownerRun.upload.height ?? 0) <= 1600,
-    `${ownerRun.upload.width}x${ownerRun.upload.height}`,
-  )
-  check('自动裁背景结果为布尔', typeof ownerRun.upload.auto_trimmed === 'boolean', String(ownerRun.upload.auto_trimmed))
+  check('返回 image_id 与有效尺寸', typeof ownerRun.upload.image_id === 'string' && (ownerRun.upload.width ?? 0) > 0 && (ownerRun.upload.height ?? 0) > 0,
+    `${ownerRun.upload.width}x${ownerRun.upload.height}`)
+  check('不再做服务端裁剪/缩放预处理（无 normalize_ms/auto_trimmed 字段）',
+    ownerRun.upload.normalize_ms === undefined && ownerRun.upload.auto_trimmed === undefined,
+    JSON.stringify({ normalize_ms: ownerRun.upload.normalize_ms, auto_trimmed: ownerRun.upload.auto_trimmed }))
   check('落盘为 JPEG 且字节数 > 0', (ownerRun.upload.bytes ?? 0) > 0, String(ownerRun.upload.bytes))
   check('按宿主身份可取回原图', ownerRun.imageGetStatus === 200, String(ownerRun.imageGetStatus))
 

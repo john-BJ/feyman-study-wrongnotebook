@@ -2,13 +2,13 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.5.8-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.6.0-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.5.8**（上游同步版：代码与来源仓库 `john-BJ/feynman-study-wrongnotebook-main` 保持一致，包含 v0.5.0 体验重构与 2026-12-18 宿主接入更新）
+**当前版本：V0.6.0**（在 V0.5.8 基础上合并本地账号/模型网关/数据存档/探活修复，并同步主库 `john-BJ/-` V0.7.0–V0.9.2 的业务能力与前端体验）
 
-> **当前工作区包含未发布改动**（本地账号与身份模式、模型网关与 `/v1` 外部 API、数据存档、平台模型探活修复），版本号暂未上调，详见 [CHANGELOG.md](CHANGELOG.md) 的 `[未发布]` 条目。
+> 本版新增能力：多题识别、AI 步骤切分与逐步判分、知识标签、选择题/填空题直接解析、权威题源与同类题推荐（联网项在托管环境默认关闭）、公式降级与费曼页原题/复做拍照；详见 [CHANGELOG.md](CHANGELOG.md) 的 `[0.6.0]` 条目。
 
 > **这是 rdfz.ai 课件集成仓，同时可通过环境变量切换运行模式**：
 > 默认 `AUTH_MODE=local+platform` 保留本地账号首次登录（输入账号 → 首次登录设置密码），
@@ -18,6 +18,16 @@
 > （见 [docs/identity-provider.md](docs/identity-provider.md)）。
 
 面向高中理科错题的 Web 应用。核心不是"给答案"，而是把一道错题拆成可追溯的步骤，定位**第一处偏离标准解的步骤**，再通过间隔复习与费曼式重讲验证是否真的掌握。
+
+## V0.6.0 同步说明（2026-12-20）
+
+- **同步来源**：主库 `john-BJ/-` `main @ 18822b5`（V0.9.2，含 V0.7.0–V0.9.2 五轮迭代）。
+- **同步内容**：
+  - 服务端新增 `modules/official`（权威题源）、`modules/similar`（联网/题库类似题 + `routes/similar.ts`）、`modules/steps`（逻辑分步与三档逐步判分）、`modules/knowledge`（知识标签）、`modules/direct-answer.ts`（选择题/填空直答）、`modules/agent.ts`、`modules/websearch.ts`、`modules/feynman/{pool,relevance}.ts`；`gateway` 角色扩至 12 个（新增角色与 `reason` 共用 DeepSeek 目标链，无直连时回退宿主平台模型）；`store/db.ts` 新增 5 张表与方法并保持 rdfz 请求快照合并写回；`flow / review / ledger / records / feynman / meta / grade / locate` 路由与服务同步主库版本。
+  - 前端整体采用主库 V0.9.2（多题结果页、AI 步骤、公式降级、费曼原题与复做拍照、原图直传），**保留 rdfz 平台外壳**（`PlatformRoot`、不注册 Service Worker、登录页本地账号 + 平台学生身份双通道、设置面板 API 密钥区块与 `unauthenticated` 状态）；不启用主库的协议勾选门槛（由宿主负责）。
+  - 测试与工具：引入主库 13 个单测文件（`pnpm run test:unit`，108 用例）、`qa-similar* / qa-templates / qa-symbol-set / qa-multi / qa-wrong-steps` 等脚本；CI 增加 `test:unit / test:templates / test:symbols`。
+- **托管环境约束（保持不变并扩展）**：检测到 `RDFZ_APPLICATION_TOKEN` 时，除原有的 `modelMode=platform`、`authMode=platform`、`archiveMode=false`、`apiKeysEnabled=false` 外，新增联网能力 `OFFICIAL_SOLUTION` 与 `SIMILAR_ONLINE` **默认关闭**（不发起外网请求，功能自动降级），如需开启请在环境变量显式置 `1`。自托管（无该令牌）默认开启。
+- **保留的 rdfz 专属能力**：宿主身份注入、模型网关（熔断/重试/探活缓存/用量审计）、本地账号、数据存档与 ASR 落档、`/v1` 外部 API 与 API Key、健康探活修复（64 token / 共享探活 / 未登录分类）。
 
 ## V0.5.8 同步说明（2026-12-19）
 
@@ -69,25 +79,25 @@
 
 | 阶段 | 能力 | 说明 |
 |---|---|---|
-| ① 拍照 | 相册/相机上传、拖拽、**框选摆正** | 单张 ≤12MB；选图后拖动方框只圈住本题，可左/右/180° 旋转；服务端按 EXIF 摆正、裁背景、居中补白边、长边 1600 |
+| ① 拍照 | 相册/相机/页内取景上传、拖拽 | 单张 ≤12MB；V0.9.2 起**原图直传**（不再前端框选裁剪/压缩，服务端按 EXIF 摆正并保留原始分辨率） |
 | 页内取景（B） | 触屏小屏可选通道 | `getUserMedia` + canvas 抓帧；能力不可用则隐藏；离开页面释放视频流 |
 | 设备适配 | 一套代码三档布局 | 断点 768/1024 + pointer + 触控点；手机底部操作条、44px 触控目标 |
-| ② 识别 | 双通道并行 | 印刷体 + 手写两路，冲突按 bbox 重叠互校；宿主模型的 JSON 输出做围栏剥离与截断修复 |
+| ② 识别 | 双通道并行 + **多题识别** | 印刷体 + 手写两路，冲突按 bbox 重叠互校；视觉通道支持一图多题切分（题型/选项/各题步骤），旧结构自动按单题处理；输出做围栏剥离与截断修复 |
 | ②b 确认 | 强制回显确认 | 服务端三重校验（`CONFIRM_REQUIRED` / `CONFLICT_UNRESOLVED` / `STALE_CONFIRM`） |
 | ③ 定位 | 题库检索 + 未命中自解 | 命中给知识点与标准解；未命中标注"模型独立解答"并可继续 |
-| ④ 批改 | 答案 / 方法 / 3–7 步骨架 / 首错步 / 主标签 | 完整推导默认收起，确认后解锁；同批生成费曼追问（AI 优先、模板兜底，原文不下发） |
+| ④ 批改 | 答案 / 方法 / 3–7 步骨架 / 首错步 / 主标签 | 完整推导默认收起，确认后解锁；同批生成费曼追问（AI 优先、模板兜底，原文不下发）；**AI 步骤逻辑分步 + 逐步判分（rule/verify/compare 三档）+ 错步标记**；选择题/填空题走**直接解析**（不输出步骤）；**知识标签**（受控词表）与**权威题源**官方解答预取（托管环境默认关闭联网）；批改页**同类题推荐**（题库 + 联网补充，联网项托管默认关闭） |
 | ⑤ 复习 | 艾宾浩斯 1/2/4/7/15/30 | 做错重置；复做复用「识别→确认」链路；节点级 `rule / verify / compare` 三档判题 |
-| ⑥ 费曼 | 固定 2 轮：自查讲解 → 同点重讲 | 追问原文只进台账、不下发前端；模板只填槽、术语闸门、四维评分；仅第 2 轮 `effective_verdict` 回写掌握态 |
+| ⑥ 费曼 | 固定 2 轮：讲解 → 同点重讲 | 页内新增**原题展示**与**复做过程拍照上传**（照片仅存档对照，不参与评分）；追问优先取首次批改定向探针并支持题目级探针池与错步靶点；模板只填槽、术语闸门、四维评分；仅第 2 轮 `effective_verdict` 回写掌握态 |
 | 题库 | 数据文件 + 导入/回滚 | `BANK_FILE` 存放（当前 937 题），预检/提交/回滚全程可审计；`/api/admin/bank/*` 用 `ADMIN_TOKEN` 鉴权 |
 | 复制错题 | 同题新作答 | 题干带出、只补步骤、沿用本题标准解；不新增台账卡片与复习计划 |
 | 数据导出 | 带走自己的记录 | `GET /api/export`，只导本人数据；图片仍按宿主身份鉴权，导出不含追问原文与密钥 |
 | ⑦ PDF 归档 | 单题导出 / 勾选合订 | 服务端渲染 A4 归档：封面 + 错因与掌握态统计 + 逐题（原图缩略、学生步骤、首错步高亮、标准骨架、完整推导、答案、判定依据、讲解结论、复习记录）+ 免责声明；公式转 MathML，不依赖 KaTeX 字体；同内容按 `content_hash` 复用，不重复渲染；无渲染器时降级为可打印 HTML |
 | ⑮ 台账 | 三态 + 七类错因筛选 | 已掌握 / 待加强 / 未判定；支持复习、检验、详情联动、补做记录 |
 | 语音 | 录音转写 | `MediaRecorder` ≤60s → ASR → 回填可编辑文本 |
-| 身份 | 宿主注入，无自建账号 | 所有查询按 `owner_id`（`platform:[kind,schoolId,studentId]`）隔离 |
+| 身份 | 宿主注入 / 本地账号（`AUTH_MODE`） | `local+platform` 默认保留本地账号；`platform` 仅认宿主学生身份；数据按 `owner_id` 与数据作用域隔离 |
 | PWA | 应用外壳缓存 | Service Worker 只缓存静态外壳，`/api` 一律绕过 |
 
-**尚未实现**：⑭ 整卷批量导入、双路检索互校、家长/学生多档案、F1 跨端同步（协议依赖 `questions` 表与可吊销 refresh，见「已知限制」）。同类题推荐入口在界面中置灰，不以静态页充数。
+**尚未实现**：⑭ 整卷批量导入、双路检索互校、家长/学生多档案、F1 跨端同步（协议依赖 `questions` 表与可吊销 refresh，见「已知限制」）。
 
 ## 与独立站的能力对齐（P0–P3）
 
@@ -100,6 +110,7 @@
 | P2 | 拍摄框选（`CropStep` + `cropToPrepared`）、服务端 `normalizeForVision`、视觉 JSON 加固、费曼追问预生成 | ✅ 已完成 |
 | P3 | 数据导出（`/api/export`）、复制错题（`/api/records/:id/copy` + `/api/copies/:id/submit`） | ✅ 已完成 |
 | P4 | PDF 归档：`modules/pdf/{math,model,template,render}` + `routes/pdf.ts`；批改页 / 台账详情 / 台账合订三处入口 | ✅ 已完成（v0.4.4） |
+| P5 | 主库 V0.7–V0.9.2 同步：权威题源、联网类似题、步骤切分与逐步判分、知识标签、直答、多题识别、公式降级、费曼页改造、原图直传（联网项托管默认关闭） | ✅ 已完成（v0.6.0） |
 
 **明确不迁移**（与宿主身份模型冲突）：
 
@@ -107,7 +118,7 @@
 |---|---|
 | 图片 HMAC 签名 | 宿主每请求鉴权，签名链接会变成可绕过的身份凭证；本仓库 `signImagePath` 保持返回 `/api/images/:id` |
 | 自建模型网关/密钥 | **默认不启用**：模型选择、超时、重试默认由宿主 `platformCompletion()` 决定，本仓库不持有任何模型密钥；仅在自托管且显式配置 `DIRECT_MODELS`/`MODEL_MODE` 与服务端密钥时启用可选直连网关（`/v1` 独立入口亦仅在直连配置下可用） |
-| 未命中联网取证 / 自解自检 | 宿主环境通常禁止出网，且需要外部搜索 key |
+| 未命中联网取证 / 自解自检 | 已随主库同步能力，但**托管环境默认关闭**（`OFFICIAL_SOLUTION` / `SIMILAR_ONLINE` 未显式开启时不发起外网请求）；自托管可按需开启 |
 | 用户协议勾选 | 账号与合规由宿主负责，本仓库只保留 `docs/legal/terms-v1.md` 备查 |
 
 > 双仓同步约定：每批迁移后更新本表与 [docs/identity-provider.md](docs/identity-provider.md) 的「已对齐能力」清单，避免业务漂移。
@@ -333,6 +344,7 @@ pnpm run verify:rdfz
 - **宿主平台模型默认免 Key**：默认 `MODEL_MODE=auto` 且未配置直连密钥时，调用宿主 `runtimeServices.chatCompletion`（默认路由到平台 DeepSeek-V4.1-Flash，支持文本与传图），不需要用户填写硅基流动/智谱 Key。
 - **本地账号**：默认 `AUTH_MODE=local+platform` 时，登录页输入账号先调用 `POST /api/auth/account/check`；可用则 `POST /api/auth/first-login` 设置密码并登录，已存在则 `POST /api/auth/login`。账号 2–32 位（中文/字母/数字/`_ . @ -`），密码 6–72 位，scrypt 加盐存储；`POST /api/auth/logout` 递增令牌版本使旧令牌失效，`GET /api/auth/me` 返回当前身份与 `auth: local|host`。账号和用户数据落在本地数据目录（`LOCAL_DATA_ROOT` 或 `data/local`，有 `RDFZ_SCHOOL_DATA_ROOT` 时为 `<school>/lesson-local/<lessonId>`），每个本地账号独立 `<root>/users/<user_id>`。
 - **平台身份**：`AUTH_MODE=platform` 下停用本地账号接口，仅使用宿主注入的学生身份与 `dataScope.dataRoot`，与独立站按 `IdentityProvider` 契约保持一致。
+- **联网能力开关（v0.6.0）**：`OFFICIAL_SOLUTION`（权威题源检索/抽取）与 `SIMILAR_ONLINE`（类似题联网补充）未显式设置时，检测到 `RDFZ_APPLICATION_TOKEN` 的托管环境默认关闭，自托管默认开启；`SEARCH_PROVIDER` 默认 `none`。
 
 ### 模型连接自检与修复
 
@@ -452,7 +464,7 @@ pnpm run test:bench     # 5000 条数据下的写入基准
 pnpm run test:identity:host    # 身份契约在宿主下的 13 条断言
 pnpm run test:bank:host        # 题库加载、列表、状态（12 条）
 pnpm run test:bank:import      # 导入预检/提交/回滚（9 条）
-pnpm run test:capture:copy     # 框选预处理、追问预生成、导出、复制错题、交叉隔离（30 条）
+pnpm run test:capture:copy     # 原图直传、追问预生成、导出、复制错题、交叉隔离（28 条）
 pnpm run test:pdf              # PDF 归档：内容/合规/自包含/幂等/合订/越权/降级/配额（32 条）
 
 # 接入自检（需先 pnpm build）
@@ -464,9 +476,16 @@ pnpm run test:login:fallback    # 登录页回退与宿主身份探测（12 条�
 pnpm run test:modes             # AUTH_MODE / MODEL_MODE 切换与平台探活修复
 pnpm run test:api:gateway       # /v1 对话/OCR/ASR/密钥/限流/配额（28 条）
 pnpm run test:archive           # ASR 落档、账号/用户快照、导出与归档清理（17 条；结束清理 .qa 沙箱）
+
+# v0.6.0 同步自主库的测试
+pnpm run test:unit              # 纯函数单测（108 例：公式降级、步骤切分、标签、相似题、多题、错误归一化、模型路由等）
+pnpm run test:templates         # 费曼追问模板与槽位预算（23 条）
+pnpm run test:symbols           # 符号方向验证集（8 条）
+pnpm run test:multi             # 多题识别链路          pnpm run test:wrong-steps  # 错步标记
+pnpm run test:similar           # 类似题推荐（题库）    pnpm run test:similar-online  # 类似题联网补充（需配置检索/联网可用）
 ```
 
-CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockfile → typecheck → build → check:secrets`；需要模型密钥的用例不在 CI 中运行。
+CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockfile → typecheck → build → test:unit → test:templates → test:symbols → check:secrets`；需要模型密钥或外网的用例不在 CI 中运行。
 
 ## v0.4.1 缺陷修复
 
@@ -483,7 +502,7 @@ CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockf
 1. **OCR 精度**：DeepSeek-OCR 对上下标与 `lg/log` 易误读，且不返回 bbox；双通道互校会降级为"仅手写"。必须保留人工确认。详见 [OCR 替换验证](docs/ocr-replacement-verification.md)。
 2. **题库规模**：内置 8 道演示题，用于跑通闭环，不是完整题库。
 3. **单档案**：暂不支持家长/学生多档案切换。
-4. **未实现**：⑭ 整卷批量导入、双路检索互校、F1 跨端同步、同类题推荐。
+4. **未实现**：⑭ 整卷批量导入、双路检索互校、F1 跨端同步。
 4b. **PDF 依赖本机浏览器**：`PDF_RENDERER=chrome` 时需要 Chrome/Edge；找不到时降级为可打印 HTML（`status=html_only`），界面会明示。产物落在各学生数据作用域的 `<dataRoot>/pdf/` 下，归档不含追问原文与模型密钥。
 5. **F1 未落地的原因**：同步协议需要 `questions.row_version/updated_at` 作为下行变更源，而题库是代码常量；设备远程登出需要可吊销的 refresh，当前是无状态 JWT。两者都会改动认证与题库模型，超出本轮「不改主逻辑」的边界。
 6. **连拍只取一张**：F3 的页内取景可连拍并选一张继续，多页批量提交要等 ⑭ 落地；未选中的帧只留在内存，不落库。
@@ -493,6 +512,7 @@ CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockf
 10. **模型网关/限流为单实例实现**：`/v1` 的每分钟请求/ token 滑动窗口与熔断状态在进程内，多实例部署需改共享存储（如 Redis）；每日 token 依赖归档审计文件，`ARCHIVE_MODE=0` 时跨重启不保留历史统计。
 11. **宿主模型与 OCR 差异**：宿主多模态模型能直接读图转写题干和公式，但不返回专业 OCR 的 bbox/逐块置信度，会触发降级提示；默认平台模型开启思考时需给足 `maxTokens`（健康探活已使用 64）。
 12. **存档需主动运维**：ASR 归档会占用磁盘，按 `ASR_ARCHIVE_KEEP_DAYS` 定期执行 `pnpm run archive:prune`（先用 `--dry-run` 预览）；`ARCHIVE_ROOT` 不得指向静态资源目录。
+13. **联网能力托管默认关闭**：`OFFICIAL_SOLUTION` / `SIMILAR_ONLINE` 在检测到 `RDFZ_APPLICATION_TOKEN` 时默认关闭（不发起外网请求，功能自动降级），需在环境变量显式置 `1` 才有权威题源与联网类似题；同步自 V0.9.2 的「原图直传」不再做前端框选裁剪与压缩，大图上传流量与模型视觉 token 消耗高于旧版。
 
 ## 文档
 

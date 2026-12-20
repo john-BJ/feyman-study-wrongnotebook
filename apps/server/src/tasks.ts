@@ -8,7 +8,12 @@ import type { TaskState } from './types'
 export interface TaskCtx { task_id: string; setStage: (stage: string, progress: number) => void }
 function toErrorPayload(error: unknown): NonNullable<TaskState['error']> {
   if (error instanceof ApiError) return { code: error.code, message: error.message, hint: error.hint }
-  return { code: 'INTERNAL', message: '处理失败，请重试' }
+  // 兜底：任何未被上游归一化的中止/超时异常，也不把英文调试串直接抛给用户
+  if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+    return { code: 'TIMEOUT', message: '处理超时，请重试', hint: '任务长时间未完成，已保留照片，请点「重新识别」再试一次' }
+  }
+  const msg = error instanceof Error ? error.message : String(error)
+  return { code: 'INTERNAL', message: '处理失败，请重试', hint: msg.slice(0, 160) }
 }
 export async function startTask(kind: TaskState['kind'], ownerId: string, work: (ctx: TaskCtx) => Promise<void>): Promise<TaskState> {
   const signal = currentRequest().request.signal

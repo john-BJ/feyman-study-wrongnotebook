@@ -1,6 +1,20 @@
 import type { ModelMessage } from '../../host'
 
-export type ModelRole = 'ocr' | 'ocr_fallback' | 'vision' | 'reason' | 'feynman' | 'feynman_probe' | 'asr'
+export type ModelRole =
+  | 'ocr'
+  | 'ocr_fallback'
+  | 'vision'
+  | 'reason'
+  | 'feynman'
+  | 'feynman_probe'
+  | 'asr'
+  /* ---------- 主库 V0.7+ 新增业务角色（无直连时走宿主平台模型） ---------- */
+  | 'official'
+  | 'segment'
+  | 'step_audit'
+  | 'direct'
+  | 'tagging'
+  | 'similar_online'
 export type ChatRole = Exclude<ModelRole, 'asr'>
 export type ProviderId = 'siliconflow' | 'zhipu'
 

@@ -1,89 +1,163 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
-/**
- * 轻量线性图标集（24×24，stroke = currentColor）。
- * 不引入图标库：减少包体、避免外部字体闪烁，颜色随文字自动适配。
- */
-const PATHS: Record<string, string[]> = {
-  camera: [
-    'M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2a1.6 1.6 0 0 0 1.35-.74l.5-.8A1.2 1.2 0 0 1 10.56 4h2.88a1.2 1.2 0 0 1 1 .46l.5.8A1.6 1.6 0 0 0 16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z',
-    'M9 12.4a3 3 0 1 0 6 0 3 3 0 0 0-6 0z',
-  ],
-  image: [
-    'M4.5 5.5h15A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5z',
-    'M3.5 16l5-4.6 4 3.6 3-2.6 5 4.4',
-    'M8.4 9.4a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 0 0-2.4 0z',
-  ],
-  rotateLeft: ['M4 5v5h5', 'M4.6 10a8 8 0 1 1 1.7 6.2'],
-  rotateRight: ['M20 5v5h-5', 'M19.4 10a8 8 0 1 0-1.7 6.2'],
-  flip: ['M12 3v18', 'M8 7L4 12l4 5z', 'M16 7l4 5-4 5z'],
-  crop: ['M6 3v13a2 2 0 0 0 2 2h13', 'M3 6h13a2 2 0 0 1 2 2v13'],
-  sparkles: [
-    'M11 4l1.5 4.2L16.7 9.7l-4.2 1.5L11 15.4 9.5 11.2 5.3 9.7l4.2-1.5z',
-    'M18.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
-  ],
-  check: ['M4.5 12.5l5 5 10-11'],
-  alert: ['M12 4l9 15.5H3z', 'M12 10v4.2', 'M12 17.2v.1'],
-  info: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 11v5.2', 'M12 7.8v.1'],
-  x: ['M6 6l12 12', 'M18 6L6 18'],
-  arrowRight: ['M4 12h15.5', 'M13.5 6l6 6-6 6'],
-  arrowLeft: ['M20 12H4.5', 'M10.5 6l-6 6 6 6'],
-  refresh: ['M20 5v5h-5', 'M4 19v-5h5', 'M6.1 9.2A7 7 0 0 1 18.6 7.6L20 10', 'M4 14l1.4 2.4A7 7 0 0 0 17.9 14.8'],
-  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5V12l3 1.8'],
-  book: ['M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z', 'M4 18.5V5.5', 'M8 7.5h8', 'M8 11h5.5'],
-  listChecks: ['M4 6.5l1.6 1.6L8.8 5', 'M4 12.5l1.6 1.6 3.2-3.1', 'M4 18.5l1.6 1.6 3.2-3.1', 'M11.5 7h8.5', 'M11.5 13h8.5', 'M11.5 19h8.5'],
-  calendar: ['M5 6.5h14A1.5 1.5 0 0 1 20.5 8v11a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V8A1.5 1.5 0 0 1 5 6.5z', 'M3.5 11h17', 'M8 4v4', 'M16 4v4', 'M8.5 15.2l2.2 2.2 4.6-4.6'],
-  network: ['M12 3.5a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z', 'M5 16a2.2 2.2 0 1 0 0 4.4A2.2 2.2 0 0 0 5 16z', 'M19 16a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z', 'M12 7.9v4.3', 'M10.3 12.2L6 15.7', 'M13.7 12.2l4.3 3.5'],
-  pen: ['M4 20l1-4.5L16.2 4.3a1.8 1.8 0 0 1 2.5 0l1 1a1.8 1.8 0 0 1 0 2.5L8.5 19z', 'M14.5 6l3.5 3.5'],
-  lock: ['M6 11h12a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19v-6.5A1.5 1.5 0 0 1 6 11z', 'M8 11V8a4 4 0 0 1 8 0v3'],
-  upload: ['M12 16V4.5', 'M7 9l5-5 5 5', 'M4.5 15.5v3A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3'],
-  bulb: ['M9 18h6', 'M10 21h4', 'M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2h5c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z'],
-  zoomIn: ['M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M15.3 15.3L20 20', 'M10.5 8v5', 'M8 10.5h5'],
-  zoomOut: ['M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M15.3 15.3L20 20', 'M8 10.5h5'],
-  target: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M12 11.2a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6z'],
-  shield: ['M12 3l7.5 3v5.5c0 4.4-3 8-7.5 9.5-4.5-1.5-7.5-5.1-7.5-9.5V6z', 'M8.8 12l2.2 2.2 4.2-4.4'],
-  plus: ['M12 5v14', 'M5 12h14'],
-  trash: ['M4.5 7h15', 'M9 7V4.8h6V7', 'M6.5 7l.9 12.2A1.5 1.5 0 0 0 8.9 20.5h6.2a1.5 1.5 0 0 0 1.5-1.3L17.5 7'],
-  split: ['M12 3v18', 'M5 8l-2 4 2 4', 'M19 8l2 4-2 4'],
-  merge: ['M12 3v18', 'M8 16l4 4 4-4'],
-  up: ['M12 19V5', 'M6 11l6-6 6 6'],
-  down: ['M12 5v14', 'M6 13l6 6 6-6'],
-  chevronRight: ['M9 5l7 7-7 7'],
+interface IconProps {
+  size?: number
+  style?: CSSProperties
 }
 
-export type IconName = keyof typeof PATHS
-
-export function Icon({
-  name,
-  size = 18,
-  className,
-  strokeWidth = 1.8,
-  style,
-}: {
-  name: IconName
-  size?: number
-  className?: string
-  strokeWidth?: number
-  style?: CSSProperties
-}) {
+/** 全站统一线性图标（替代 emoji / 文字符号），统一 1.7 描边、currentColor */
+function Svg({ size = 18, style, children }: IconProps & { children: ReactNode }) {
   return (
     <svg
-      className={`icon${className ? ` ${className}` : ''}`}
       width={size}
       height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={strokeWidth}
+      strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      focusable="false"
-      style={style}
+      style={{ flex: '0 0 auto', verticalAlign: '-0.18em', ...style }}
     >
-      {PATHS[name].map((d, i) => (
-        <path key={i} d={d} />
-      ))}
+      {children}
     </svg>
+  )
+}
+
+export function CameraIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6h6.6l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5z" />
+      <circle cx="12" cy="13" r="3.2" />
+    </Svg>
+  )
+}
+
+export function GalleryIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="M4.5 17l4.2-4.2a1.6 1.6 0 0 1 2.2 0L15 16.5M14 14l1.6-1.6a1.6 1.6 0 0 1 2.2 0L20 14.5" />
+    </Svg>
+  )
+}
+
+export function ArrowRightIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M5 12h13M13 6l6 6-6 6" />
+    </Svg>
+  )
+}
+
+export function RotateLeftIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 5v5h5" />
+      <path d="M4.6 10A8 8 0 1 1 5 16.5" />
+    </Svg>
+  )
+}
+
+export function RotateRightIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M20 5v5h-5" />
+      <path d="M19.4 10A8 8 0 1 0 19 16.5" />
+    </Svg>
+  )
+}
+
+export function FlipIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 4v16M8 7l-4 5 4 5M16 7l4 5-4 5" />
+    </Svg>
+  )
+}
+
+export function CropIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6 3v15h15M3 6h15v15" />
+    </Svg>
+  )
+}
+
+export function ExpandIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+    </Svg>
+  )
+}
+
+export function CheckIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Svg>
+  )
+}
+
+export function LockIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+    </Svg>
+  )
+}
+
+export function DownloadIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" />
+    </Svg>
+  )
+}
+
+export function RefreshIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M20 11a8 8 0 0 0-14.5-3.5L4 9M4 5v4h4M4 13a8 8 0 0 0 14.5 3.5L20 15M20 19v-4h-4" />
+    </Svg>
+  )
+}
+
+export function ReloadIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 12a8 8 0 0 1 13.7-5.6L20 8M20 4v4h-4" />
+      <path d="M20 12a8 8 0 0 1-13.7 5.6L4 16M4 20v-4h4" />
+    </Svg>
+  )
+}
+
+export function ListIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </Svg>
+  )
+}
+
+export function CalendarIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="4" y="5.5" width="16" height="14.5" rx="2.2" />
+      <path d="M4 10h16M8 3.5v4M16 3.5v4M8.5 14h2M13.5 14h2M8.5 17h2" />
+    </Svg>
+  )
+}
+
+export function CompassIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M15.5 8.5l-2 5-5 2 2-5z" />
+    </Svg>
   )
 }

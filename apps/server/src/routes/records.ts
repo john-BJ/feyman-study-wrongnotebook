@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify'
 import { requireUser } from '../auth'
-import { repo } from '../store/db'
-import { newId, nowIso } from '../lib/util'
 import { gradeConfirmed } from '../grade/service'
-import { ERROR_LABELS, type ConfirmedSolution, type ConfirmedStep } from '../types'
+import { newId, nowIso } from '../lib/util'
+import { repo } from '../store/db'
+import { ERROR_LABELS } from '../types'
+import type { ConfirmedSolution, ConfirmedStep } from '../types'
 
 export default async function recordRoutes(app: FastifyInstance) {
   /** 我的错题：按错因标签/结果筛选（标签来自锁定七类，多选筛选不等于单题多标签） */
@@ -49,14 +50,22 @@ export default async function recordRoutes(app: FastifyInstance) {
       throw err.notFound('记录')
     }
     const note = repo.getNote(task_id)
-    return { ...g.result, student_free_note: note?.note ?? '', created_at: g.created_at, confirm_id: g.confirm_id }
+    return {
+      ...g.result,
+      wrong_steps: g.wrong_steps ?? [],
+      student_free_note: note?.note ?? '',
+      created_at: g.created_at,
+      confirm_id: g.confirm_id,
+      source: g.source ?? 'ocr',
+      copied_from: g.copied_from ?? null,
+    }
   })
 
   /* ------------------------------ 复制错题（A2） ------------------------------ */
 
   /**
    * 复制一道错题：题干与标准解从原批改记录直接带出，用户只需补新的解题步骤。
-   * 不重新 OCR、不重新生成标准解；结果作为"同一题的新作答记录"，不新增台账卡片、不新建复习计划。
+   * 不重新 OCR、不重新生成标准解；结果作为"同一题的新作答记录"，不新增台账卡片。
    */
   app.post('/api/records/:task_id/copy', async (req) => {
     const { err } = await import('../lib/errors')
@@ -137,7 +146,7 @@ export default async function recordRoutes(app: FastifyInstance) {
     }
 
     const task_id = newId('gr')
-    const result = gradeConfirmed({
+    const result = await gradeConfirmed({
       confirmed: fake,
       grade_task_id: task_id,
       nodes: std.nodes,
@@ -149,6 +158,7 @@ export default async function recordRoutes(app: FastifyInstance) {
       trace: [],
       oracle: null,
       origSteps: undefined,
+      stem: copy.stem,
     })
 
     // 同一题的新作答：写入批改记录（source=copy，台账列表不计卡片），并回填复制记录

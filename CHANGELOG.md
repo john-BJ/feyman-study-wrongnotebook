@@ -2,9 +2,9 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布] - 2026-12-20
+## [0.6.0] - 2026-12-20
 
-> 本条目对应工作区未发布改动，版本号暂保持 `0.5.8` 不变；合并/发布时再确定版本号。
+本版合并两部分内容：① 会前已完成并随 PR #4 合入的 rdfz 增强（本地账号、模型网关与 `/v1`、数据存档、探活修复、托管默认配置）；② 同步主库 `john-BJ/-` **V0.7.0 – V0.9.2**（`18822b5`）的业务能力与前端体验。托管环境（检测到 `RDFZ_APPLICATION_TOKEN`）的所有默认收缩与“联网能力默认关闭”策略保持不变。
 
 ### 修复：模型连接自检（平台探活）
 
@@ -35,6 +35,54 @@
 ### 测试与验证
 
 - 新增/扩展验收：`test:local-auth`（19）、`test:login:fallback`（12）、`test:archive`（17）、`test:api:gateway`（28）、`test:modes`（模式切换与平台探活：64 token、共享一次探活、未登录/空输出分类）；README 补充运行模式、本地账号、数据存档、`/v1` 与环境变量说明。
+
+
+### 同步主库 V0.7.0 – V0.9.2（2026-12-20）
+
+> 来源：`john-BJ/-` `main @ 18822b5`（V0.9.2）。两库历史不相交，按功能清单手工移植；rdfz 宿主身份层、模型网关架构、本地账号、存档与 `/v1` 保留未动。
+
+#### 服务端：新增业务模块（主库独有 → 移植）
+
+- **权威题源**：`modules/official/{index,search,extract,http,sites}.ts` —— 按优先级域名白名单检索并抽取官方答案/步骤，权威来源命中时不回落普通站点；识别期/确认期/批改期预取（`modules/answer-prefetch.ts`、`GET /api/answers/:task_id/prefetch`）。
+- **联网类似题**：`modules/similar/{service,retrieve,online,websearch-lite}.ts` + `routes/similar.ts`（`GET /api/gradings/:id/similar`、`POST /api/gradings/:id/similar/refresh`）—— 题库内按知识标签检索 + 高置信不足时联网补充（答案逐字核验、白名单限定）；结果按 `similar_recommendations` 缓存。
+- **学生步骤切分与逐步判分**：`modules/steps/{segment,audit,normalize}.ts`、`modules/wrong-steps.ts` —— 模型/规则逻辑分步（`segment`）、逐步三档判分 `rule / verify / compare`（`step_audit`）、错步标记 `PATCH /api/gradings/:id/wrong-steps`。
+- **知识标签**：`modules/knowledge/{tagging,prefetch}.ts` —— 受控词表（`assets/bank/knowledge-tags.json`）打标，识别期后台预取（`GET /api/recognitions/:id/knowledge-tags`）。
+- **选择题/填空题直接解析**：`modules/direct-answer.ts`（`POST /api/direct-answers`，不输出步骤骨架）。
+- **解题自检与检索底座**：`modules/agent.ts`、`modules/websearch.ts`、`modules/feynman/{pool,relevance}.ts`（题目级追问探针池、追问相关性与质量闸门）。
+- **多题识别**：`gateway/live.ts` 视觉通道解析升级为 `questions[]`（题型/选项/各题步骤/bbox），旧 `steps` 结构自动包装为单题。
+
+#### 服务端：网关扩容（rdfz 架构内扩展）
+
+- `modules/model-gateway/types.ts` 的 `ModelRole` 新增 `official / segment / step_audit / direct / tagging / similar_online`；`registry.ts` 中这些角色与 `reason` 共用 DeepSeek 目标链（无直连时走宿主平台模型回退）。
+- `gateway/live.ts` 新增 `liveJson`（提示词 + 结构化输入 → JSON）、`liveDirectAnswer`（直答解析）、`parseVisionOutput`（多题解析）；`liveReason` 升级支持 `total_steps / stage / summary / pass_criteria / misconceptions / mutation_candidates` 与联网材料 `evidence`、修订反馈 `retryNote`；新增 `normalizeModelError`（超时/中止/网络异常中文归一化）。
+- `gateway/index.ts`：`call()` 支持 6 个新角色；`gatewayMode()` 输出新角色模型；`healthCheck()` 复用 `reason` 探活结果补全新角色状态（不再因新增角色重复探活），保留 64 token / 共享探活 / `unauthenticated` 分类。
+
+#### 服务端：存储层（快照架构兼容）
+
+- `store/db.ts` 接口与表扩展：`GradingRec` 增加 `knowledge_points / sub_id / question_type / grading_mode / wrong_steps`；`FeynmanRoundRec` 同时支持主库 `image_id` 与 rdfz `audio_ref`；新增表 `question_solutions / user_questions / feynman_probe_pool / similar_recommendations / direct_answers`（并入 rdfz 快照表清单与主键校验）。
+- 新增方法：`setWrongSteps`、`upsertQuestionSolution/getQuestionSolution`、`insertUserQuestion/findUserQuestionByStemHash/listUserQuestions/bumpUserQuestionHit`、`insertPoolProbe/listPoolProbes/listPoolProbesByTask/hasPoolProbes`、`getSimilarRec/upsertSimilarRec`、`insertDirectAnswer/getDirectAnswer`；`insertGrading / getGrading / findGradingByConfirm` 升级为主库口径。
+- 保留 rdfz 增量：请求快照合并写回（`withRepository`）、`asr_utterances` 表与语音归档、本地账号用户存储。
+
+#### 服务端：路由与服务升级（主库版本 + 回填 rdfz 钩子）
+
+- `routes/flow.ts`：多题识别/选题、识别期预取与知识标签、优先定位阈值、直答分流、错步标记、费曼照片；上传按 rdfz 数据作用域（`getUploadDir()`）落盘；**V0.9.2 起原图直传**（移除服务端裁剪/压缩预处理，保留 EXIF 摆正与原始分辨率）。
+- `routes/review.ts / ledger.ts / records.ts / feynman.ts / meta.ts`：同步主库版本；`meta.features` 新增 `official / similar_online / similar_questions: true / asr`。
+- `modules/feynman/{service,probe,templates}.ts`、`grade/service.ts`、`locate/service.ts`、`gateway/mock.ts`、`types.ts`：同步主库版本；费曼同时支持 `image_id`（复做照片）与 `utterance_id`（语音转写关联，`audio_ref`）；模板槽位预算按剩余字数分配。
+- `tasks.ts`：保留 rdfz 请求内 await 执行，吸收主库超时/中止错误归一化（`TIMEOUT` 中文提示）。
+- **联网能力托管默认关闭**：`env.ts` 新增 `official`、`similar`、`steps`、`search`、`locateMargin/locateHighScore`、`reasonSelfCheck` 配置；`OFFICIAL_SOLUTION`、`SIMILAR_ONLINE` 未显式设置时，检测到 `RDFZ_APPLICATION_TOKEN` 即默认关闭（避免托管容器外网限制与只读问题），自托管环境默认开启。
+
+#### 前端（整体采用主库 V0.9.2，回填 rdfz 分支）
+
+- 新增页面/组件：`pages/MultiResultView.tsx`（多题结果）、`components/AiSolutionSteps.tsx`、`lib/mixed.ts`（`humanizeLatex` 公式降级）、`lib/solution.ts`；移除 `components/CropStep.tsx`、`pages/RecordsView.tsx`（主库已废弃）。
+- 页面/组件/样式整体更新为主库 V0.9.2：批改页步骤卡与错因/直答视图、台账与详情、复习、费曼页（原题展示 + 复做过程拍照上传）、识识/确认/上传流程、`styles/{tokens,app,theme}.css`、`vite.config.ts`（标题版本号自动注入）、`index.html`。
+- `lib/api.ts`：保留 rdfz 宿主身份感知的请求封装（`lessonUrl` / 身份代次中断 / 平台登录），补齐主库新接口（`prefetch / knowledgeTags / similar / refreshSimilar / directAnswer / setWrongSteps / asr`、`feynmanAnswer` 支持 `image_id`、`confirm` 支持 `stem/redo_of/sub_id/knowledge_points`、`upload` 兼容 `cropped`）。
+- 回填 rdfz 专属：`PlatformRoot` 挂载与 `main.tsx` 不注册 Service Worker；`LoginView` 保持本地账号 + 平台学生身份双通道与 PR #4 的托管限制；`SettingsPanel` 合并主库布局并保留「API 密钥」区块（受 `features.api_keys` 开关控制）、`unauthenticated` 状态与 rdfz 健康检查说明；`App.tsx` 传入 `authMode / apiKeysEnabled`，不启用主库的协议门槛（`TermsGate`，由宿主负责合规）。
+
+#### 测试与工具
+
+- 引入主库 13 个单测文件 → `pnpm run test:unit`（适配 rdfz 架构后 108 用例全绿；`account-feynman` 去除主库账户名规则部分、`model-routing` 按 rdfz 网关目标链重写）。
+- 新增脚本：`build-bank-file.mjs`、`build-tag-dict.mjs`、`check-formulas.ts`、`qa-multi.mjs`、`qa-similar.ts`、`qa-similar-online.ts`、`qa-templates.ts`、`qa-symbol-set.ts`、`qa-wrong-steps.mjs`、`shot-bank.ts`；`qa-capture-copy-host.ts` 适配 V0.9.2 原图直传响应。
+- CI 新增 `test:unit`、`test:templates`、`test:symbols` 步骤；新增 `assets/bank/knowledge-tags.json`、`assets/qa-symbol-set/cases.json`。
 
 ## [0.5.8] - 2026-12-19
 

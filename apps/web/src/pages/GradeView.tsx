@@ -2,10 +2,17 @@ import { useState } from 'react'
 import type { FlowApi } from '../store/useFlow'
 import { api } from '../lib/api'
 import { Tex } from '../components/Tex'
-import { Icon } from '../components/Icons'
+import { AiSolutionSteps } from '../components/AiSolutionSteps'
 import { Badge, Banner, ConfidenceMeter, PanelHead, Spinner } from '../components/ui'
-import type { GradeResult } from '../lib/types'
 import { exportSinglePdf } from '../lib/pdf'
+import { DownloadIcon } from '../components/Icons'
+import type { GradeResult, OrigStep, SimilarResult } from '../lib/types'
+
+const AUDIT_MODE_LABEL: Record<string, string> = {
+  rule: '规则判定',
+  verify: '按判据核验',
+  compare: '对照标准解',
+}
 
 export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynman?: (id: string) => void; onRedo?: (id: string) => void }) {
   const { state } = flow
@@ -19,6 +26,25 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   const [noteError, setNoteError] = useState<string | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [pdfNotice, setPdfNotice] = useState<string | null>(null)
+  // T3/T4：类似题推荐（按知识标签检索 + 高置信不足时联网补充）
+  const [similarBusy, setSimilarBusy] = useState(false)
+  const [similar, setSimilar] = useState<SimilarResult | null>(null)
+  const [similarError, setSimilarError] = useState<string | null>(null)
+  const similarEnabled = state.meta?.features?.similar_questions !== false
+  const kpList = grade.knowledge_points?.length ? grade.knowledge_points : locate?.knowledge_points ?? []
+
+  async function loadSimilar(force = false) {
+    setSimilarBusy(true)
+    setSimilarError(null)
+    try {
+      const res = force ? await api.refreshSimilar(grade.task_id) : await api.similar(grade.task_id, 5)
+      setSimilar(res)
+    } catch (e) {
+      setSimilarError(e instanceof Error ? e.message : '推荐加载失败')
+    } finally {
+      setSimilarBusy(false)
+    }
+  }
 
   async function exportPdf() {
     setPdfBusy(true)
@@ -27,8 +53,8 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
       const outcome = await exportSinglePdf(grade.task_id)
       setPdfNotice(
         outcome.degraded
-          ? '已生成可打印页面（当前环境未装 Chrome/Edge，服务端降级为 HTML），可用浏览器打印成 PDF。'
-          : `PDF 已生成${outcome.record.pages ? ` · ${outcome.record.pages} 页` : ''}，下载已开始。`,
+          ? '已生成可打印页面（服务端未装渲染器），可用浏览器打印成 PDF。'
+          : 'PDF 已生成，下载已开始。',
       )
     } catch (e) {
       setPdfNotice(e instanceof Error ? e.message : '导出失败')
@@ -40,6 +66,14 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   const el = grade.error_localization
   const isCorrect = grade.overall === 'correct'
   const lowConf = grade.meta.low_confidence
+  // 错误步骤标记（AI 步骤 1…N，node_id 数字号）：state.wrongSteps 始终与接口同步（取消到空数组也要生效）
+  const wrongSteps = Array.isArray(state.wrongSteps) ? state.wrongSteps : grade.wrong_steps ?? []
+  // 对照核对左侧：确认后的学生步骤（新批改记录带 orig_steps；旧记录/刷新兜底用当前确认步骤）
+  const origSteps: OrigStep[] =
+    grade.orig_steps ??
+    state.steps
+      .map((s) => ({ idx: s.idx, text: s.text, latex: s.latex, included: s.included }))
+      .filter((s) => s.included)
 
   async function unlock() {
     setUnlocking(true)
@@ -76,10 +110,15 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
         <span className="mono">
           {state.confirm ? new Date(state.confirm.confirmed_at).toLocaleString('zh-CN') : ''}
         </span>
-        <Badge tone={locate?.hit ? 'info' : 'warn'}>
-          {locate?.hit ? `题库命中 · ${locate.question_id}` : '题库未命中 · 模型独立解答'}
+        <Badge tone={locate?.hit ? 'info' : grade.provenance.source_type === 'official_web' ? 'ok' : 'warn'}>
+          {locate?.hit
+            ? `题库命中 · ${locate.question_id}`
+            : grade.provenance.source_type === 'official_web'
+              ? `权威题源官方解答${locate?.source.url ? ` · ${new URL(locate.source.url).hostname}` : ''}`
+              : '题库未命中 · 模型独立解答'}
         </Badge>
         {grade.provenance.source_type === 'model_solution' && <Badge tone="warn">非题库原题</Badge>}
+        {grade.provenance.source_type === 'official_web' && <Badge tone="ok">按官方解答判分</Badge>}
         <button
           className="btn btn-sm"
           style={{ marginLeft: 'auto' }}
@@ -92,7 +131,7 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
       </div>
       {pdfNotice && <Banner tone="info">{pdfNotice}</Banner>}
 
-      {!locate?.hit && (
+      {!locate?.hit && grade.provenance.source_type !== 'official_web' && (
         <Banner tone="warn">
           <strong>未检索到原题，以下为模型独立解答</strong>
           {locate?.meta.notice && <div style={{ marginTop: 2 }}>{locate.meta.notice}</div>}
@@ -101,6 +140,30 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
           </div>
         </Banner>
       )}
+
+      {grade.meta.step_judgement?.length ? (
+        <section className="panel">
+          <PanelHead
+            eyebrow="逐步判定"
+            title={`逐步判定（按你的 ${grade.meta.step_judgement.length} 步）`}
+            sub="先判每一步本身是否成立、能否由上一步推出，再定位第一处出错"
+          />
+          <div className="stack">
+            {grade.meta.step_judgement.map((it) => (
+              <div key={it.step} className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+                <Badge tone={it.verdict === 'correct' ? 'ok' : it.verdict === 'wrong' ? 'err' : 'warn'}>
+                  第 {it.step} 步 · {it.verdict === 'correct' ? '成立' : it.verdict === 'wrong' ? '有误' : '待核'}
+                </Badge>
+                {it.label && <Badge tone="neutral">{it.label}</Badge>}
+                <span className="hint" style={{ flex: 1 }}>
+                  {it.reason}
+                  <span style={{ marginLeft: 6, opacity: 0.6 }}>（{AUDIT_MODE_LABEL[it.mode] ?? '对照标准解'}）</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {lowConf && (
         <Banner tone="warn">
@@ -124,52 +187,62 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
 
           <section className="panel">
             <PanelHead
-              eyebrow="Skeleton"
-              title={`关键步骤骨架（${grade.skeleton.length} 步）`}
-              sub="只看骨架，先自己回想细节"
+              eyebrow="关键步骤"
+              title="关键步骤骨架"
+              sub="点卡片空白处或「标记」可标记做错的步骤（不影响判分）"
             />
-            <ol className="skeleton-list">
-              {grade.skeleton.map((s, i) => {
-                const bad = grade.node_judgement[i]?.verdict !== 'correct'
-                return (
-                  <li key={s.idx} className={`skeleton-item${bad ? ' bad' : ''}`}>
-                    <span className="sk-no">{s.idx}</span>
-                    <div>
-                      <div className="sk-goal">{s.goal}</div>
-                      <div className="sk-formula">
-                        <Tex latex={s.formula} />
-                      </div>
-                    </div>
-                  </li>
-                )
-              })}
-            </ol>
+            {grade.meta.warnings && grade.meta.warnings.length > 0 && (
+              <Banner tone="warn">
+                {grade.meta.warnings.map((w, i) => (
+                  <div key={i}>{w}</div>
+                ))}
+              </Banner>
+            )}
+            <AiSolutionSteps
+              steps={grade.skeleton}
+              method={grade.method}
+              wrongSteps={wrongSteps}
+              onToggleWrong={(n) => void flow.toggleWrongStep(n)}
+              nodeJudgements={grade.node_judgement}
+              origSteps={origSteps}
+            />
           </section>
 
           {locate && (
-            <section className="panel">
-              <PanelHead eyebrow="Provenance" title="溯源与知识点" sub={locate.source.license_note} />
-              <div className="row" style={{ gap: 6 }}>
-                {locate.knowledge_points.map((k) => (
-                  <Badge key={k} tone="neutral">
-                    {k}
-                  </Badge>
-                ))}
-                {locate.knowledge_points.length === 0 && (
-                  <span className="hint">未命中题库，暂无知识点标注</span>
-                )}
+            <details className="panel grade-fold">
+              <summary>
+                <span className="fold-title">溯源与知识点</span>
+                <span className="hint">
+                  {kpList.length > 0 ? `${kpList.slice(0, 3).join(' / ')}${kpList.length > 3 ? ` 等 ${kpList.length} 个` : ''}` : '暂无知识标签'}
+                  {' · '}
+                  {locate.hit ? `题库命中 ${locate.question_id}` : '模型独立解答'}
+                </span>
+              </summary>
+              <div className="fold-body">
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {kpList.map((k) => (
+                    <Badge key={k} tone="neutral">
+                      {k}
+                    </Badge>
+                  ))}
+                  {kpList.length === 0 && <span className="hint">暂无知识标签（可回到确认页补标签）</span>}
+                </div>
+                <dl className="kv" style={{ marginTop: 12 }}>
+                  <dt>题目来源</dt>
+                  <dd>{locate.hit ? `自建题库 · ${locate.question_id}` : '模型独立解答（未与原题互校）'}</dd>
+                  <dt>检索得分</dt>
+                  <dd className="mono">{locate.meta.score.toFixed(3)}</dd>
+                  <dt>双路互校</dt>
+                  <dd className="hint">{locate.meta.dual_retrieval.reason}</dd>
+                  {locate.source.license_note && (
+                    <>
+                      <dt>题源说明</dt>
+                      <dd className="hint">{locate.source.license_note}</dd>
+                    </>
+                  )}
+                </dl>
               </div>
-              <dl className="kv" style={{ marginTop: 12 }}>
-                <dt>题目来源</dt>
-                <dd>
-                  {locate.hit ? `自建题库 · ${locate.question_id}` : '模型独立解答（未与原题互校）'}
-                </dd>
-                <dt>检索得分</dt>
-                <dd className="mono">{locate.meta.score.toFixed(3)}</dd>
-                <dt>双路互校</dt>
-                <dd className="hint">{locate.meta.dual_retrieval.reason}</dd>
-              </dl>
-            </section>
+            </details>
           )}
         </div>
 
@@ -177,7 +250,7 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
           <section className={`error-card${isCorrect ? ' correct' : ''}`}>
             <div className="error-head">
               <span className="eyebrow" style={{ color: isCorrect ? 'var(--ok)' : 'var(--err)' }}>
-                {isCorrect ? 'Result' : 'First Error'}
+                {isCorrect ? '判定结果' : '首错步'}
               </span>
               <h3 style={{ fontSize: 16 }}>{isCorrect ? '这道题全对' : '首错步'}</h3>
               {grade.error_localization.primary_label && (
@@ -242,7 +315,7 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
           </section>
 
           <section className="panel">
-            <PanelHead eyebrow="Full Solution" title="完整逐步推导" sub="默认收起" />
+            <PanelHead eyebrow="完整推导" title="完整逐步推导" sub="默认收起" />
             {derivationError ? (
               <div className="locked-panel">
                 <h3>加载失败</h3>
@@ -317,27 +390,154 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
               </button>
               <button
                 className="btn"
-                title="导出这道题的 PDF 归档"
-                disabled={pdfBusy}
+                title="⑦ 单题 PDF 归档：单题导出，归档到我的数据"
                 onClick={() => void exportPdf()}
+                disabled={pdfBusy}
               >
+                {pdfBusy ? <Spinner /> : <DownloadIcon size={15} />}
                 {pdfBusy ? '生成中…' : '导出 PDF'}
+              </button>
+              <button
+                className="btn"
+                disabled={similarBusy || !similarEnabled}
+                title={
+                  similarEnabled
+                    ? '按知识标签检索题库；高置信不足时联网补充（联网结果仅供参考）'
+                    : '同类题推荐未启用'
+                }
+                onClick={() => void loadSimilar(Boolean(similar))}
+              >
+                {similarBusy ? <Spinner /> : null}
+                {similarBusy ? '推荐中…' : similar ? '刷新同类题' : '推荐同类题'}
               </button>
             </div>
             <div className="hint" style={{ marginTop: 8 }}>
-              本题已自动加入艾宾浩斯复习队列（次日首次复习）。建议顺序：先复做一遍，再讲给同学听；掌握态以第 2 轮重讲为准。
-              同类题推荐仍在准备中，暂未开放。
+              本题已自动加入艾宾浩斯队列（次日首次复习）。先复做，再讲给同学听，掌握态以第 2 轮重讲为准。
             </div>
           </section>
+
+          {similarError && <Banner tone="err">类似题推荐加载失败：{similarError}</Banner>}
+          {similar && (
+            <section className="panel">
+              <PanelHead
+                eyebrow="类似题"
+                title={`类似题推荐（${similar.items.length} 题）`}
+                sub={`题库高置信 ${similar.bank.matched_high} 条 / 阈值 ≥${similar.thresholds.min_results}${similar.meta.cached ? ' · 缓存' : ''}`}
+              />
+              {similar.items.length === 0 && (
+                <div className="hint">
+                  题库中暂无同标签题目{similar.fallback.triggered ? '，联网补充也未找到合格结果' : ''}。
+                </div>
+              )}
+              <div className="stack">
+                {similar.items.map((it, i) => (
+                  <div key={it.id} className="row" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                    <Badge tone={it.confidence === 'high' ? 'ok' : it.confidence === 'medium' ? 'warn' : 'neutral'}>
+                      {i + 1} · {it.confidence === 'high' ? '高置信' : it.confidence === 'medium' ? '中置信' : '低置信'}{' '}
+                      {it.score.toFixed(2)}
+                    </Badge>
+                    <Badge tone={it.origin === 'bank' ? 'info' : 'warn'}>
+                      {it.origin === 'bank' ? '题库' : '联网补充'}
+                    </Badge>
+                    {it.shared_tags.slice(0, 3).map((t) => (
+                      <Badge key={t} tone="neutral">
+                        {t}
+                      </Badge>
+                    ))}
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div title={it.confidence_reason}>{it.stem}</div>
+                      <div className="hint">
+                        {it.recommend_reason}
+                        {it.difficulty ? ` · 难度 ${it.difficulty}` : ''}
+                      </div>
+                      {it.origin === 'online' && it.source.url && (
+                        <a
+                          className="hint"
+                          href={it.source.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ textDecoration: 'underline' }}
+                        >
+                          来源：{it.source.site}
+                        </a>
+                      )}
+                      {it.origin === 'online' && it.answer && (
+                        <div style={{ marginTop: 6 }}>
+                          <div className="hint" style={{ lineHeight: 1.8 }}>
+                            答案：<strong>{it.answer.text || '（页面未给出可核验答案）'}</strong>
+                            {it.answer.verbatim_verified === false && (
+                              <>
+                                {' '}
+                                <Badge tone="neutral">答案未能逐字核验</Badge>
+                              </>
+                            )}
+                          </div>
+                          {it.answer.quote && (
+                            <details>
+                              <summary className="hint" style={{ cursor: 'pointer' }}>
+                                查看页面原文片段
+                              </summary>
+                              <div className="hint" style={{ marginTop: 4 }}>
+                                {it.answer.quote}
+                              </div>
+                            </details>
+                          )}
+                          <a
+                            className="hint"
+                            href={it.answer.source_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ textDecoration: 'underline' }}
+                          >
+                            答案来源：{it.answer.site}
+                          </a>
+                        </div>
+                      )}
+                      {it.origin === 'online' && it.answer_conflict && it.answer_conflict.length > 0 && (
+                        <details style={{ marginTop: 6 }}>
+                          <summary className="hint" style={{ cursor: 'pointer', color: 'var(--warn, #b7791f)' }}>
+                            其他来源答案不同，已按站点优先级保留本条，点击可查看落选来源
+                          </summary>
+                          <div className="stack" style={{ marginTop: 4 }}>
+                            {it.answer_conflict.map((a, j) => (
+                              <div key={j} className="hint">
+                                落选：{a.site} · {a.answer} ·{' '}
+                                <a
+                                  href={a.source_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ textDecoration: 'underline' }}
+                                >
+                                  来源
+                                </a>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hint" style={{ marginTop: 8 }}>
+                {similar.notice}
+              </div>
+            </section>
+          )}
         </div>
       </div>
 
       <div className="actionbar" style={{ marginTop: 24 }}>
         <div style={{ flex: 1 }}>
           <div className="hint">
-            <Icon name="shield" size={14} /> 本次闭环已完成：拍照 → 双通道识别 → 确认版本 v{state.confirm?.version ?? 1} → 定位 → 首次批改。
+            本题闭环完成：拍照 → 双通道识别 → 确认 v{state.confirm?.version ?? 1} → 定位 → 首次批改。
           </div>
         </div>
+        {state.subQuestions.length > 1 && state.activeSubId && (
+          <button className="btn" onClick={flow.backToMulti}>
+            返回题目列表
+          </button>
+        )}
         <button className="btn btn-primary" onClick={flow.reset}>
           再拍一道
         </button>

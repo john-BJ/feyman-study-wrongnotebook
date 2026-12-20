@@ -7,15 +7,16 @@ import { api, type PdfRecordView } from './api'
 
 export interface PdfOutcome {
   record: PdfRecordView
-  /** true 表示宿主环境没有可用渲染器，给的是可打印 HTML */
+  /** true 表示服务端没装渲染器，给的是可打印 HTML */
   degraded: boolean
   filename: string
 }
 
 async function waitReady(record: PdfRecordView): Promise<PdfRecordView> {
   let current = record
-  for (let i = 0; i < 12 && current.status === 'rendering'; i++) {
-    await new Promise(resolve => setTimeout(resolve, 600))
+  for (let i = 0; i < 12 && (current.status === 'rendering' || current.status === 'failed'); i++) {
+    if (current.status === 'failed') break
+    await new Promise((resolve) => setTimeout(resolve, 600))
     current = await api.pdfMeta(current.pdf_id)
   }
   return current

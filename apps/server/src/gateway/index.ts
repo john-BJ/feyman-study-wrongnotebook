@@ -3,7 +3,7 @@ import { ApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
 import { currentRequest, platformCompletion } from '../host'
 import { asrConfigured, modelForRole, probeAsr, probeRole, providerFor, providerLabelForRole, type ModelRole } from '../model-providers'
-import { liveFeynman, liveFeynmanProbe, liveOcr, liveOcrFallback, liveReason, liveVision } from './live'
+import { liveDirectAnswer, liveFeynman, liveFeynmanProbe, liveJson, liveOcr, liveOcrFallback, liveReason, liveVision } from './live'
 import type { OcrOutput, VisionOutput } from './mock'
 
 export type Role = ModelRole
@@ -13,6 +13,14 @@ export interface CallInput {
   prompt?: string; payload?: string; isExamQuestion?: boolean
   /** feynman_probe：首次批改时生成追问所需的上下文（只传结构化字段） */
   probeContext?: string
+  /** reason：联网检索得到的材料（仅文本，不含图片/个人身份） */
+  evidence?: string
+  /** reason：自检不一致时的修订反馈 */
+  retryNote?: string
+  /** direct：题型 / 选项 / 参考答案（写解析时作基准） */
+  questionType?: string
+  options?: { key: string; text: string }[]
+  referenceAnswer?: string
 }
 async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -49,13 +57,32 @@ export async function call<T>(role: Role, input: CallInput, trace: CallTrace[] =
     } else if (role === 'feynman_probe') {
       if (!input.probeContext) throw new ApiError(400, 'MISSING_PROBE_CONTEXT', '缺少追问上下文')
       result = await withRetry(() => liveFeynmanProbe({ payload: input.probeContext!, timeoutMs: env.llmTimeoutSec * 1000 }))
+    } else if (role === 'feynman') {
+      if (!input.prompt || !input.payload) throw new ApiError(400, 'MISSING_PROMPT', '缺少费曼评分参数')
+      result = await withRetry(() => liveFeynman({ prompt: input.prompt!, payload: input.payload!, timeoutMs: env.llmTimeoutSec * 1000 }))
+    } else if (role === 'official' || role === 'segment' || role === 'step_audit' || role === 'tagging' || role === 'similar_online') {
+      if (!input.prompt || !input.payload) throw new ApiError(400, 'MISSING_PROMPT', '缺少结构化任务参数')
+      const timeoutMs = role === 'similar_online' ? env.similar.online.timeoutMs : env.llmTimeoutSec * 1000
+      result = await withRetry(() => liveJson(role, { prompt: input.prompt!, payload: input.payload!, timeoutMs }))
+    } else if (role === 'direct') {
+      if (!input.stemText) throw new ApiError(400, 'MISSING_STEM', '缺少题干文本')
+      result = await withRetry(() => liveDirectAnswer({
+        stemText: input.stemText!,
+        questionType: input.questionType ?? 'unknown',
+        options: input.options ?? [],
+        referenceAnswer: input.referenceAnswer,
+        timeoutMs: env.llmTimeoutSec * 1000,
+      }))
     } else if (input.prompt && input.payload) {
       result = await withRetry(() => liveFeynman({ prompt: input.prompt!, payload: input.payload!, timeoutMs: env.llmTimeoutSec * 1000 }))
-    } else if (role === 'feynman') {
-      throw new ApiError(400, 'MISSING_PROMPT', '缺少费曼评分参数')
     } else {
       if (!input.stemText) throw new ApiError(400, 'MISSING_STEM', '缺少题干文本')
-      result = await withRetry(() => liveReason({ stemText: input.stemText!, timeoutMs: env.llmTimeoutSec * 1000 }))
+      result = await withRetry(() => liveReason({
+        stemText: input.stemText!,
+        evidence: input.evidence,
+        retryNote: input.retryNote,
+        timeoutMs: env.llmTimeoutSec * 1000,
+      }))
     }
     return result as T
   } finally {
@@ -76,6 +103,12 @@ export function gatewayMode() {
       reason: modelForRole('reason'),
       feynman: modelForRole('feynman'),
       feynman_probe: modelForRole('feynman_probe'),
+      official: modelForRole('official'),
+      segment: modelForRole('segment'),
+      step_audit: modelForRole('step_audit'),
+      direct: modelForRole('direct'),
+      tagging: modelForRole('tagging'),
+      similar_online: modelForRole('similar_online'),
       asr: asrConfigured() ? env.siliconflow.modelAsr : 'unavailable',
     },
   }
@@ -171,6 +204,33 @@ export async function healthCheck() {
       }
     }),
   )
+  // 新增业务角色（official/segment/step_audit/direct/tagging）与 reason 共用同一目标链（同一 deepseek 模型）：
+  // 复用 reason 的探活结果，避免同一 provider 重复探活；similar_online 配了独立模型时单独探活。
+  const reasonEntry = providers.find((p) => p.role === 'reason')
+  if (reasonEntry) {
+    const extra: { role: ModelRole; label: string }[] = [
+      { role: 'official', label: '官方解答抽取' },
+      { role: 'segment', label: '逻辑分步' },
+      { role: 'step_audit', label: '逐步判分' },
+      { role: 'direct', label: '直接答案解析' },
+      { role: 'tagging', label: '知识标签' },
+    ]
+    for (const { role, label } of extra) providers.push({ ...reasonEntry, role, label })
+    if (env.similar.online.model && env.similar.online.model !== env.siliconflow.modelDeepseek && providerFor('similar_online')) {
+      const probe = await probeRole('similar_online')
+      providers.push({
+        role: 'similar_online',
+        label: '类似题联网补充',
+        model: probe.model,
+        configured: probe.configured,
+        status: probe.ok ? 'ok' : 'failed',
+        latency_ms: probe.ms,
+        error: probe.ok ? undefined : probe.error ?? '连接失败',
+      })
+    } else {
+      providers.push({ ...reasonEntry, role: 'similar_online', label: '类似题联网补充' })
+    }
+  }
   const asr = await probeAsr()
   providers.push({
     role: 'asr',

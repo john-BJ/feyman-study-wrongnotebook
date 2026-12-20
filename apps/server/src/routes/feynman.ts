@@ -13,7 +13,7 @@ export default async function feynmanRoutes(app: FastifyInstance) {
     const { grade_task_id } = (req.body ?? {}) as { grade_task_id?: string }
     if (!grade_task_id) throw err.badRequest('缺少 grade_task_id', 'MISSING_PARAM')
     try {
-      return startSession(user.user_id, grade_task_id)
+      return await startSession(user.user_id, grade_task_id)
     } catch (e) {
       if ((e as Error).message === 'GRADING_NOT_FOUND') throw err.notFound('批改结果')
       throw e
@@ -41,7 +41,13 @@ export default async function feynmanRoutes(app: FastifyInstance) {
     const user = requireUser(req)
     modelQuota.hit(user.user_id)
     const { session_id } = req.params as { session_id: string }
-    const { answer, input_mode, utterance_id } = (req.body ?? {}) as { answer?: string; input_mode?: 'text' | 'voice'; utterance_id?: string }
+    const { answer, input_mode, image_id, utterance_id } = (req.body ?? {}) as {
+      answer?: string
+      input_mode?: 'text' | 'voice'
+      image_id?: string | null
+      /** rdfz：语音作答对应的 ASR 转写记录（存档关联） */
+      utterance_id?: string
+    }
     if (!answer || !String(answer).trim()) throw err.badRequest('讲解内容不能为空', 'EMPTY_ANSWER')
     const trace: CallTrace[] = []
     try {
@@ -51,7 +57,10 @@ export default async function feynmanRoutes(app: FastifyInstance) {
         String(answer),
         input_mode === 'voice' ? 'voice' : 'text',
         trace,
-        { utteranceId: typeof utterance_id === 'string' && utterance_id ? utterance_id : null },
+        {
+          imageId: image_id ? String(image_id) : null,
+          utteranceId: typeof utterance_id === 'string' && utterance_id ? utterance_id : null,
+        },
       )
       return { ...res, meta: { model_trace: trace, low_confidence: res.session.mastery_probability === null } }
     } catch (e) {
@@ -59,6 +68,7 @@ export default async function feynmanRoutes(app: FastifyInstance) {
       if (msg === 'SESSION_NOT_FOUND') throw err.notFound('费曼会话')
       if (msg === 'SESSION_FINISHED') throw err.badRequest('该会话已结束', 'SESSION_FINISHED')
       if (msg === 'NO_PENDING_ROUND') throw err.badRequest('当前没有待作答的轮次', 'NO_PENDING_ROUND')
+      if (msg === 'IMAGE_NOT_FOUND') throw err.badRequest('复做照片不存在或无权使用', 'IMAGE_NOT_FOUND')
       if (msg === 'UTTERANCE_NOT_FOUND') throw err.notFound('语音记录')
       throw e
     }

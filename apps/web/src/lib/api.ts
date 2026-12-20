@@ -4,7 +4,7 @@ import { identitySignal, identityVersion, invalidateIdentity, lessonUrl, request
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string) { super(message) }
 }
-export interface PublicUser { user_id: string; email: string; display_name: string }
+export interface PublicUser { user_id: string; email?: string; username?: string; display_name: string }
 export interface AccountCheck {
   account: string
   status: 'available' | 'exists'
@@ -148,14 +148,62 @@ export const api = {
   recognize: (image_id: string, is_exam_question: boolean) => completeTask('/recognize', { image_id, is_exam_question }),
   task: (task_id: string) => request<TaskState>(`/tasks/${encodeURIComponent(task_id)}`),
   recognition: (task_id: string) => request<RecognizeResult>(`/recognitions/${encodeURIComponent(task_id)}`),
-  confirm: (payload: { task_id: string; steps: ConfirmedStep[]; student_note: string; edits: EditLog[]; resolved_conflicts: number[] }) => request<ConfirmedSolution>('/solutions/confirm', { method: 'POST', body: JSON.stringify(payload) }),
+  /** 识别期预取状态：官方题源查到没、模型解答好没好 */
+  prefetch: (task_id: string) =>
+    request<{ task_id: string; prefetch: import('./types').PrefetchSnapshot | null }>(
+      `/answers/${encodeURIComponent(task_id)}/prefetch`,
+    ),
+  /** T1：识别期知识标签状态（后台打标） */
+  knowledgeTags: (task_id: string) =>
+    request<import('./types').KnowledgeTagResult & { task_id: string }>(`/recognitions/${encodeURIComponent(task_id)}/knowledge-tags`),
+  /** T3/T4：类似题推荐（bank-only 或含联网补充） */
+  similar: (task_id: string, limit?: number) =>
+    request<import('./types').SimilarResult>(`/gradings/${encodeURIComponent(task_id)}/similar${limit ? `?limit=${limit}` : ''}`),
+  refreshSimilar: (task_id: string) =>
+    request<import('./types').SimilarResult>(`/gradings/${encodeURIComponent(task_id)}/similar/refresh`, { method: 'POST', body: JSON.stringify({}) }),
+  confirm: (payload: {
+    task_id: string
+    steps: ConfirmedStep[]
+    student_note: string
+    edits: EditLog[]
+    resolved_conflicts: number[]
+    /** B2：确认页修正后的题干 */
+    stem?: string
+    /** A1：复做时指向的原批改 task_id */
+    redo_of?: string
+    /** 多题子题 id */
+    sub_id?: string
+    /** T1：确认时定稿的知识标签 */
+    knowledge_points?: string[]
+  }) => request<ConfirmedSolution>('/solutions/confirm', { method: 'POST', body: JSON.stringify(payload) }),
   locate: (confirm_id: string) => request<LocateResult>('/locate', { method: 'POST', body: JSON.stringify({ confirm_id }) }),
   grade: (confirm_id: string) => completeTask('/grade', { confirm_id }),
   grading: (task_id: string) => request<GradeResult>(`/gradings/${encodeURIComponent(task_id)}`),
+  /** 选择题/填空题：直接答案 + 解析（不返回步骤/骨架/推导） */
+  directAnswer: (task_id: string, sub_id: string, force = false) =>
+    request<import('./types').DirectAnswerResult>('/direct-answers', {
+      method: 'POST',
+      body: JSON.stringify({ task_id, sub_id, force }),
+    }),
   derivation: (task_id: string) => request<{ derivation: { text: string; latex: string | null }[]; note: string }>(`/gradings/${encodeURIComponent(task_id)}/derivation`),
   saveNote: (task_id: string, note: string) => request<{ ok: boolean }>(`/gradings/${encodeURIComponent(task_id)}/note`, { method: 'PATCH', body: JSON.stringify({ note }) }),
+  /** 错误步骤标记（AI 步骤 1…N）：只改展示状态，不影响判分 */
+  setWrongSteps: (task_id: string, wrong_steps: number[]) =>
+    request<{ ok: boolean; task_id: string; wrong_steps: number[]; total_steps: number }>(
+      `/gradings/${encodeURIComponent(task_id)}/wrong-steps`,
+      { method: 'PATCH', body: JSON.stringify({ wrong_steps }) },
+    ),
   graph: (subject: 'math' | 'physics') => request<SubjectGraph>(`/bank/graph?subject=${subject}`),
-  questions: () => request<{ total: number; items: Question[] }>('/bank/questions'),
+  questions: (params: { topic?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.topic) qs.set('topic', params.topic)
+    if (params.limit) qs.set('limit', String(params.limit))
+    if (params.offset) qs.set('offset', String(params.offset))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<{ total: number; offset: number; limit: number; items: Question[]; topics?: Record<string, number> }>(
+      `/bank/questions${suffix}`,
+    )
+  },
   records: (params: { labels?: string[]; overall?: string } = {}) => {
     const query = new URLSearchParams()
     if (params.labels?.length) query.set('labels', params.labels.join(','))
@@ -180,7 +228,13 @@ export const api = {
   feynmanStart: (grade_task_id: string) => request<any>('/feynman/start', { method: 'POST', body: JSON.stringify({ grade_task_id }) }),
   feynmanGet: (id: string) => request<any>(`/feynman/${encodeURIComponent(id)}`),
   feynmanByGrade: (id: string) => request<any>(`/feynman/by-grade/${encodeURIComponent(id)}`),
-  feynmanAnswer: (id: string, answer: string, input_mode: 'text' | 'voice' = 'text') => request<any>(`/feynman/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ answer, input_mode }) }),
+  feynmanAnswer: (id: string, answer: string, input_mode: 'text' | 'voice' = 'text', image_id: string | null = null) =>
+    request<any>(`/feynman/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ answer, input_mode, image_id }) }),
+  asr: async (file: Blob, filename = 'answer.webm') => {
+    const form = new FormData()
+    form.append('file', file, filename)
+    return request<{ text: string; meta: any; utterance_id?: string }>('/asr', { method: 'POST', body: form })
+  },
   signImage: async (id: string) => {
     const result = await request<{ url: string; expires_in: number }>(`/images/${encodeURIComponent(id)}/sign`)
     return { ...result, url: lessonUrl(result.url) }
@@ -254,6 +308,7 @@ export interface PdfRecordView {
   generated_at: string
   degraded: boolean
   error: string | null
+  url?: string
 }
 export interface RecordItem {
   task_id: string; created_at: string; overall: 'correct' | 'partial' | 'wrong' | 'unjudged'; primary_label: string | null
@@ -280,4 +335,4 @@ export async function pollTask(task_id: string, onTick: (task: TaskState) => voi
     await new Promise(resolve => setTimeout(resolve, intervalMs))
   }
 }
-export const assetUrl = lessonUrl
+export const assetUrl = (u: string) => lessonUrl(u.replace(/^\/+/, ''))

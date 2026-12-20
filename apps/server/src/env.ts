@@ -142,7 +142,108 @@ export const env = {
   bankMaxImportMb: Number(process.env.MAX_IMPORT_MB ?? 50) || 50,
   bankMaxImportCount: Number(process.env.MAX_IMPORT_COUNT ?? 5000) || 5000,
   bankBackupKeep: Number(process.env.BACKUP_KEEP ?? 10) || 10,
+
+  /* ---------------- 题库定位阈值（同步自主库 V0.7+） ---------------- */
+  /** 相似度命中的候选间距下限：top1-top2 小于该值视为"疑似命中"，不自动复用标准解 */
+  locateMargin: Number(envStr('LOCATE_MARGIN', '0.08')) || 0.08,
+  /** 高于该相似度视为强命中（同模板换数字的误命中主要出现在中段区间） */
+  locateHighScore: Number(envStr('LOCATE_HIGH_SCORE', '0.85')) || 0.85,
+  /** 解题自检（第二遍验算修订）：默认开启，可用 REASON_SELF_CHECK=0 关闭 */
+  reasonSelfCheck: envStr('REASON_SELF_CHECK', '1') !== '0',
+
+  /* ---------------- 联网检索（未配置时显式降级，不伪造来源） ---------------- */
+  search: {
+    /** none=未接入；searxng=自建 SearXNG JSON 接口；bing=Bing Web Search v7 */
+    provider: (envStr('SEARCH_PROVIDER', 'none') || 'none') as 'none' | 'searxng' | 'bing',
+    baseUrl: envStr('SEARCH_BASE_URL', 'https://api.bing.microsoft.com/v7.0/search'),
+    key: envStr('SEARCH_KEY'),
+    timeoutSec: Number(envStr('SEARCH_TIMEOUT_SEC', '8')) || 8,
+    maxResults: Number(envStr('SEARCH_MAX_RESULTS', '5')) || 5,
+  },
+
+  /* ---------------- 权威题源（按优先级检索 + AI 扒取） ---------------- */
+  official: {
+    /**
+     * 总开关：显式 OFFICIAL_SOLUTION 优先；rdfz.ai 托管容器默认禁外网直连，未显式开启时关闭
+     * （不发起任何外网请求，功能自动降级为「未检索到」）。
+     */
+    enabled: (() => {
+      const raw = envStr('OFFICIAL_SOLUTION')
+      if (raw) return raw !== '0'
+      return !isRdfzHosted
+    })(),
+    /** 检索方式：html=抓 Bing 结果页；searxng=自建 SearXNG；bing=Bing Web Search v7；none=不联网 */
+    provider: ((): 'html' | 'searxng' | 'bing' | 'none' => {
+      const explicit = envStr('OFFICIAL_PROVIDER')
+      const searchProvider = envStr('SEARCH_PROVIDER', 'none') || 'none'
+      if (explicit) return explicit as 'html' | 'searxng' | 'bing' | 'none'
+      if (searchProvider === 'bing' || searchProvider === 'searxng') return searchProvider
+      return 'html'
+    })(),
+    searchBase: envStr(
+      'OFFICIAL_SEARCH_BASE',
+      (envStr('SEARCH_PROVIDER', 'none') || 'none') === 'searxng'
+        ? envStr('SEARCH_BASE_URL', '')
+        : envStr('SEARCH_BASE_URL', 'https://cn.bing.com/search'),
+    ),
+    sites: envStr(
+      'OFFICIAL_SITES',
+      'zxxk.com,jyeoo.com,zujuan.com,21cnjy.com,ks5u.com,zhongkao.com,ixueyi.com,jd100.com,zgkao.com,gaokzx.com,qingshibang.com',
+    )
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+    maxPages: Number(envStr('OFFICIAL_MAX_PAGES', '10')) || 10,
+    maxPagesPerSite: Number(envStr('OFFICIAL_MAX_PAGES_PER_SITE', '1')) || 1,
+    totalBudgetMs: Number(envStr('OFFICIAL_TOTAL_BUDGET_MS', '12000')) || 12000,
+    timeoutSec: Number(envStr('OFFICIAL_TIMEOUT_SEC', '8')) || 8,
+    maxChars: Number(envStr('OFFICIAL_MAX_CHARS', '7000')) || 7000,
+    cacheTtlSec: Number(envStr('OFFICIAL_CACHE_TTL_SEC', '21600')) || 21600,
+    prefetchWaitMs: Number(envStr('OFFICIAL_PREFETCH_WAIT_MS', '1500')) || 1500,
+    userAgent: envStr(
+      'OFFICIAL_UA',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    ),
+  },
+
+  /* ---------------- 学生步骤：逻辑分步与逐步判分 ---------------- */
+  steps: {
+    segmentAi: envStr('STEP_SEGMENT_AI', '0') === '1',
+    auditAi: envStr('STEP_AUDIT_AI', '1') !== '0',
+    auditMaxSteps: Number(envStr('STEP_AUDIT_MAX', '12')) || 12,
+    maxLinesPerStep: Number(envStr('STEP_MAX_LINES', '6')) || 6,
+  },
+
+  /* ---------------- 类似题推荐与联网补充 ---------------- */
+  similar: {
+    minResults: Number(envStr('SIMILAR_MIN_RESULTS', '3')) || 3,
+    highScore: Number(envStr('SIMILAR_HIGH_SCORE', '0.62')) || 0.62,
+    margin: Number(envStr('SIMILAR_MARGIN', '0.08')) || 0.08,
+    limit: Number(envStr('SIMILAR_LIMIT', '5')) || 5,
+    cacheTtlSec: Number(envStr('SIMILAR_CACHE_TTL_SEC', '86400')) || 86400,
+    llmReason: envStr('SIMILAR_LLM_REASON', '0') === '1',
+    refreshQuotaPerHour: Number(envStr('SIMILAR_REFRESH_QUOTA_PER_HOUR', '10')) || 10,
+    online: {
+      /** 总开关：显式 SIMILAR_ONLINE 优先；rdfz.ai 托管容器默认关闭联网补充 */
+      enabled: (() => {
+        const raw = envStr('SIMILAR_ONLINE')
+        if (raw) return raw !== '0'
+        return !isRdfzHosted
+      })(),
+      maxExtra: Number(envStr('SIMILAR_ONLINE_MAX', '3')) || 3,
+      timeoutMs: Number(envStr('SIMILAR_ONLINE_TIMEOUT_MS', '20000')) || 20000,
+      quotaPerHour: Number(envStr('SIMILAR_ONLINE_QUOTA_PER_HOUR', '10')) || 10,
+      model: envStr('SIMILAR_ONLINE_MODEL', ''),
+      websearch: (envStr('SIMILAR_ONLINE_WEBSEARCH', 'auto') || 'auto') as 'auto' | 'api' | 'html' | 'off',
+      failCacheSec: Number(envStr('SIMILAR_ONLINE_FAIL_CACHE_SEC', '300')) || 300,
+      siteLimit: Math.max(1, Math.min(10, Number(envStr('SIMILAR_ONLINE_SITE_LIMIT', '3')) || 3)),
+      requireAnswer: envStr('SIMILAR_ONLINE_REQUIRE_ANSWER', '1') === '1',
+    },
+  },
 }
+
+/** rdfz 网关始终走 live（宿主平台模型或显式直连），保留常量以兼容主库模块的演示模式分支 */
+export const effectiveMode: 'mock' | 'live' = 'live'
 export function ensureDirs(directory: string) {
   for (const name of ['', 'uploads', 'tasks', 'samples', 'pdf', 'audio', 'batches']) {
     fs.mkdirSync(path.join(directory, name), { recursive: true })

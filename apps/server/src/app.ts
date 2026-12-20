@@ -14,6 +14,7 @@ import asrRoutes from './routes/asr'
 import exportRoutes from './routes/export'
 import archiveRoutes from './routes/archive'
 import pdfRoutes from './routes/pdf'
+import similarRoutes from './routes/similar'
 import adminBankRoutes from './routes/admin-bank'
 import keysRoutes from './routes/keys'
 import v1Routes from './routes/v1'
@@ -70,6 +71,7 @@ export async function buildApp(opts: { logger?: boolean | object; standalone?: b
   await app.register(exportRoutes)
   await app.register(archiveRoutes)
   await app.register(pdfRoutes)
+  await app.register(similarRoutes)
   await app.register(adminBankRoutes)
   await app.register(keysRoutes)
   await app.register(v1Routes)

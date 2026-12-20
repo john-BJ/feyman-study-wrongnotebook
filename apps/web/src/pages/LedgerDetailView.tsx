@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { Badge, Banner, PanelHead, Spinner } from '../components/ui'
-import { MathMaybe, RichText, Tex } from '../components/Tex'
+import { RichText, Tex } from '../components/Tex'
+import { AiSolutionSteps } from '../components/AiSolutionSteps'
 import { exportSinglePdf } from '../lib/pdf'
 
 const STATE_TEXT: Record<string, { label: string; tone: 'ok' | 'warn' | 'neutral' }> = {
@@ -47,24 +48,6 @@ export function LedgerDetailView({
     }
   }, [gradeTaskId])
 
-  async function exportPdf() {
-    setPdfBusy(true)
-    setPdfError(null)
-    setPdfNotice(null)
-    try {
-      const outcome = await exportSinglePdf(gradeTaskId)
-      setPdfNotice(
-        outcome.degraded
-          ? '已生成可打印页面（当前环境未装 Chrome/Edge，服务端降级为 HTML），可直接用浏览器打印成 PDF。'
-          : `已生成 PDF${outcome.record.pages ? ` · ${outcome.record.pages} 页` : ''}，下载已开始。`,
-      )
-    } catch (e) {
-      setPdfError(e instanceof Error ? e.message : '导出失败，请重试')
-    } finally {
-      setPdfBusy(false)
-    }
-  }
-
   if (loading) {
     return (
       <div className="panel" style={{ textAlign: 'center', padding: 50 }}>
@@ -88,6 +71,24 @@ export function LedgerDetailView({
     )
   }
 
+  async function exportPdf() {
+    setPdfBusy(true)
+    setPdfError(null)
+    setPdfNotice(null)
+    try {
+      const outcome = await exportSinglePdf(gradeTaskId)
+      setPdfNotice(
+        outcome.degraded
+          ? '已生成可打印页面（本机未装 Chrome/Edge，服务端降级为 HTML），可直接用浏览器打印成 PDF。'
+          : `已生成 PDF${outcome.record.pages ? ` · ${outcome.record.pages} 页` : ''}，下载已开始。`,
+      )
+    } catch (e) {
+      setPdfError(e instanceof Error ? e.message : '导出失败，请重试')
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
   const g = data.grading
   const loc = data.locate
   const st = STATE_TEXT[data.state?.state ?? 'pending'] ?? STATE_TEXT.pending
@@ -96,7 +97,7 @@ export function LedgerDetailView({
   return (
     <div className="panel">
       <div className="spread" style={{ marginBottom: 10 }}>
-        <PanelHead eyebrow="Detail" title="错题详情" sub={data.state?.reason} />
+        <PanelHead eyebrow="错题详情" title="错题详情" sub={data.state?.reason} />
         <button className="btn btn-sm" onClick={onBack}>
           返回台账
         </button>
@@ -139,18 +140,15 @@ export function LedgerDetailView({
 
       <section className="detail-block">
         <h3>解题骨架</h3>
-        <ol className="detail-steps">
-          {(g?.skeleton ?? []).map((s: any) => (
-            <li key={s.idx} className={g?.error_localization?.first_error_step === s.idx ? 'bad' : ''}>
-              <div className="detail-step-goal">{s.goal}</div>
-              {s.formula && (
-                <div className="detail-step-formula">
-                  <MathMaybe text={s.formula} />
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
+        {/* 复用批改页同一组件：错步红底标记同步呈现，台账详情只读（不可再点） */}
+        <AiSolutionSteps
+          steps={g?.skeleton ?? []}
+          method={g?.method}
+          wrongSteps={Array.isArray(data.wrong_steps) ? data.wrong_steps : g?.wrong_steps ?? []}
+          readOnly
+          nodeJudgements={g?.node_judgement}
+          origSteps={Array.isArray(g?.orig_steps) ? g.orig_steps : undefined}
+        />
         {g?.answer_latex && (
           <div className="hint" style={{ marginTop: 6 }}>
             标准答案：<Tex latex={g.answer_latex} />
@@ -218,7 +216,7 @@ export function LedgerDetailView({
           复制这道题
         </button>
         <button className="btn" onClick={onFeynman}>
-          讲给同学听
+          费曼学习·讲解
         </button>
         <button className="btn" onClick={() => void exportPdf()} disabled={pdfBusy}>
           {pdfBusy ? <Spinner /> : null}
