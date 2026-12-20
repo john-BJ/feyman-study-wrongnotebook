@@ -5,7 +5,16 @@ import { Banner, Spinner } from '../components/ui'
 
 type CheckState = 'idle' | 'checking' | 'available' | 'exists' | 'error'
 
-export function LoginView({ onAuthed }: { onAuthed: (user: PublicUser) => void }) {
+export function LoginView({
+  onAuthed,
+  authMode,
+  metaLoaded = true,
+}: {
+  onAuthed: (user: PublicUser) => void
+  authMode?: 'platform' | 'local+platform'
+  metaLoaded?: boolean
+}) {
+  const localAuthEnabled = metaLoaded && authMode === 'local+platform'
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -147,11 +156,19 @@ export function LoginView({ onAuthed }: { onAuthed: (user: PublicUser) => void }
         return
       }
       if (support === 'missing-student-entry') {
-        setNotice('当前互动网页在 rdfz.ai 尚未接入学生身份（未开启学生入口）。可继续使用上方账号密码登录；如需平台身份登录，请课件作者在 rdfz.ai 工作台为本互动网页完成学生设置/学生身份接入后重试。')
+        setNotice(
+          localAuthEnabled
+            ? '当前互动网页在 rdfz.ai 尚未接入学生身份（未开启学生入口）。可继续使用上方账号密码登录；如需平台身份登录，请课件作者在 rdfz.ai 工作台为本互动网页完成学生设置/学生身份接入后重试。'
+            : '当前互动网页在 rdfz.ai 尚未接入学生身份（未开启学生入口）。请课件作者在 rdfz.ai 工作台为本互动网页完成学生设置/学生身份接入后重试。',
+        )
         return
       }
       if (!requestPlatformLogin()) {
-        setNotice('当前页面不在可登录的宿主环境中，无法打开身份选择框。请直接使用上方账号密码登录。')
+        setNotice(
+          localAuthEnabled
+            ? '当前页面不在可登录的宿主环境中，无法打开身份选择框。请直接使用上方账号密码登录。'
+            : '当前页面不在可登录的宿主环境中，无法打开身份选择框。',
+        )
       }
     } finally {
       setPlatformBusy(false)
@@ -165,111 +182,131 @@ export function LoginView({ onAuthed }: { onAuthed: (user: PublicUser) => void }
     <div className="auth-layout">
       <section className="panel auth-panel">
         <div className="eyebrow">错题本 · 费曼融合</div>
-        <h2>账号登录</h2>
-        <p className="hint">输入账号后自动检测是否已存在：新账号在首次登录时设置密码；已有账号直接输入密码登录。</p>
-
-        <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
-          <label className="field-block">
-            <span className="field-label">账号</span>
-            <input
-              className="field"
-              value={account}
-              maxLength={32}
-              autoComplete="username"
-              placeholder="学号或自定义账号（2–32 位）"
-              onChange={(e) => setAccount(e.target.value)}
-            />
-          </label>
-
-          {checkState === 'checking' && (
-            <div className="hint">
-              <Spinner /> 正在检测账号是否已存在或已被占用…
-            </div>
-          )}
-          {isFirstLogin && checkData && (
-            <Banner tone="info">账号「{checkData.account}」可用且未被占用，首次登录请设置密码。</Banner>
-          )}
-          {isExisting && checkData && (
+        {!localAuthEnabled ? (
+          <>
+            <h2>学生登录</h2>
+            <p className="hint">请使用 rdfz.ai 学生身份进入，错题与复习记录会按当前学生自动隔离保存。</p>
+            {notice && <Banner tone="warn">{notice}</Banner>}
+            <button
+              className="btn btn-primary btn-lg btn-block"
+              onClick={() => void platformLogin()}
+              disabled={!metaLoaded || platformBusy}
+            >
+              {(!metaLoaded || platformBusy) && <Spinner />} {!metaLoaded ? '正在连接…' : '使用 rdfz.ai 学生身份登录'}
+            </button>
             <Banner tone="info">
-              账号「{checkData.account}」已存在{checkData.display_name ? `（${checkData.display_name}）` : ''}，请输入密码登录。
+              模型由 rdfz.ai 平台统一提供，无需配置 API Key；请先完成学生登录后再上传题目或测试连接。
             </Banner>
-          )}
+          </>
+        ) : (
+          <>
+            <h2>账号登录</h2>
+            <p className="hint">输入账号后自动检测是否已存在：新账号在首次登录时设置密码；已有账号直接输入密码登录。</p>
 
-          {isFirstLogin && (
-            <>
+            <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
               <label className="field-block">
-                <span className="field-label">昵称（可选）</span>
+                <span className="field-label">账号</span>
                 <input
                   className="field"
-                  value={displayName}
-                  maxLength={20}
-                  placeholder="怎么称呼你"
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  value={account}
+                  maxLength={32}
+                  autoComplete="username"
+                  placeholder="学号或自定义账号（2–32 位）"
+                  onChange={(e) => setAccount(e.target.value)}
                 />
               </label>
-              <label className="field-block">
-                <span className="field-label">设置密码</span>
-                <input
-                  className="field"
-                  type="password"
-                  autoComplete="new-password"
-                  value={password}
-                  maxLength={72}
-                  placeholder="首次登录设置密码（至少 6 位）"
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-              <label className="field-block">
-                <span className="field-label">确认密码</span>
-                <input
-                  className="field"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirm}
-                  maxLength={72}
-                  placeholder="再次输入密码"
-                  onChange={(e) => setConfirm(e.target.value)}
-                />
-              </label>
-            </>
-          )}
 
-          {isExisting && (
-            <label className="field-block">
-              <span className="field-label">密码</span>
-              <input
-                className="field"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                maxLength={72}
-                placeholder="请输入密码"
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-          )}
+              {checkState === 'checking' && (
+                <div className="hint">
+                  <Spinner /> 正在检测账号是否已存在或已被占用…
+                </div>
+              )}
+              {isFirstLogin && checkData && (
+                <Banner tone="info">账号「{checkData.account}」可用且未被占用，首次登录请设置密码。</Banner>
+              )}
+              {isExisting && checkData && (
+                <Banner tone="info">
+                  账号「{checkData.account}」已存在{checkData.display_name ? `（${checkData.display_name}）` : ''}，请输入密码登录。
+                </Banner>
+              )}
 
-          {formError && <Banner tone="err">{formError}</Banner>}
+              {isFirstLogin && (
+                <>
+                  <label className="field-block">
+                    <span className="field-label">昵称（可选）</span>
+                    <input
+                      className="field"
+                      value={displayName}
+                      maxLength={20}
+                      placeholder="怎么称呼你"
+                      onChange={(e) => setDisplayName(e.target.value)}
+                    />
+                  </label>
+                  <label className="field-block">
+                    <span className="field-label">设置密码</span>
+                    <input
+                      className="field"
+                      type="password"
+                      autoComplete="new-password"
+                      value={password}
+                      maxLength={72}
+                      placeholder="首次登录设置密码（至少 6 位）"
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </label>
+                  <label className="field-block">
+                    <span className="field-label">确认密码</span>
+                    <input
+                      className="field"
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirm}
+                      maxLength={72}
+                      placeholder="再次输入密码"
+                      onChange={(e) => setConfirm(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
 
-          <button
-            className="btn btn-primary btn-lg btn-block"
-            type="submit"
-            disabled={busy || checkState === 'checking' || account.trim().length < 2}
-          >
-            {busy && <Spinner />}
-            {busy ? '处理中…' : isFirstLogin ? '首次登录并设置密码' : isExisting ? '登录' : '继续'}
-          </button>
-        </form>
+              {isExisting && (
+                <label className="field-block">
+                  <span className="field-label">密码</span>
+                  <input
+                    className="field"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    maxLength={72}
+                    placeholder="请输入密码"
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+              )}
 
-        {notice && <Banner tone="warn">{notice}</Banner>}
-        <Banner tone="info">
-          账号与密码仅用于本课件个人错题记录，每个账号数据相互隔离；本机匿名草稿不会自动认领。
-        </Banner>
+              {formError && <Banner tone="err">{formError}</Banner>}
 
-        <div className="auth-divider"><span>或</span></div>
-        <button className="btn btn-block" onClick={() => void platformLogin()} disabled={busy || platformBusy}>
-          {platformBusy && <Spinner />} 使用 rdfz.ai 学生身份登录
-        </button>
+              <button
+                className="btn btn-primary btn-lg btn-block"
+                type="submit"
+                disabled={busy || checkState === 'checking' || account.trim().length < 2}
+              >
+                {busy && <Spinner />}
+                {busy ? '处理中…' : isFirstLogin ? '首次登录并设置密码' : isExisting ? '登录' : '继续'}
+              </button>
+            </form>
+
+            {notice && <Banner tone="warn">{notice}</Banner>}
+            <Banner tone="info">
+              账号与密码仅用于本课件个人错题记录，每个账号数据相互隔离；本机匿名草稿不会自动认领。
+            </Banner>
+
+            <div className="auth-divider"><span>或</span></div>
+            <button className="btn btn-block" onClick={() => void platformLogin()} disabled={busy || platformBusy}>
+              {platformBusy && <Spinner />} 使用 rdfz.ai 学生身份登录
+            </button>
+          </>
+        )}
       </section>
       <aside className="auth-side">
         <h2>一道错题，四步走完</h2>

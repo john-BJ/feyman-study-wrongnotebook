@@ -1,9 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { requireUser } from '../auth'
+import { env } from '../env'
 import { createApiKey, listApiKeys, revokeApiKey, type CreateKeyInput } from '../api-keys'
 import { resolveLocalUserFromAuthHeader } from '../local-auth'
 import { ApiError } from '../lib/errors'
 import type { PublicUser } from '../types'
+
+function assertApiKeysEnabled(): void {
+  if (!env.apiKeysEnabled) {
+    throw new ApiError(410, 'API_KEYS_DISABLED', 'rdfz.ai 托管模式不提供外部 API 密钥管理')
+  }
+}
 
 /**
  * 会话态管理 API Key：只接受本地账号会话或宿主学生身份，不接受 API Key 自身。
@@ -21,11 +28,13 @@ export default async function keysRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/keys', async (req) => {
+    assertApiKeysEnabled()
     const owner = keyOwner(req)
     return { keys: listApiKeys(owner.user_id) }
   })
 
   app.post('/api/keys', async (req) => {
+    assertApiKeysEnabled()
     const owner = keyOwner(req)
     const body = (req.body ?? {}) as CreateKeyInput
     const created = await createApiKey(owner, body)
@@ -33,6 +42,7 @@ export default async function keysRoutes(app: FastifyInstance) {
   })
 
   app.delete('/api/keys/:key_id', async (req) => {
+    assertApiKeysEnabled()
     const owner = keyOwner(req)
     const { key_id } = req.params as { key_id?: string }
     if (!key_id) throw new ApiError(400, 'BAD_REQUEST', '缺少 key_id')

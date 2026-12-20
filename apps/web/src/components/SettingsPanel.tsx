@@ -3,8 +3,8 @@ import { api, type ApiKeySummary, type ApiScope, type ModelsHealth, type PublicU
 import { Modal } from './Modal'
 import { Badge, Banner, Spinner } from './ui'
 
-export function SettingsPanel({ open, onClose, user, onLogout }: {
-  open: boolean; onClose: () => void; user: PublicUser; onLogout: () => void
+export function SettingsPanel({ open, onClose, user, onLogout, apiKeysEnabled = false }: {
+  open: boolean; onClose: () => void; user: PublicUser; onLogout: () => void; apiKeysEnabled?: boolean
 }) {
   const [health, setHealth] = useState<ModelsHealth | null>(null)
   const [busy, setBusy] = useState(false)
@@ -21,13 +21,13 @@ export function SettingsPanel({ open, onClose, user, onLogout }: {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !apiKeysEnabled) return
     let cancelled = false
     api.listApiKeys()
       .then((data) => { if (!cancelled) { setKeys(data.keys); setKeysError(null) } })
       .catch((e) => { if (!cancelled) setKeysError(e instanceof Error ? e.message : '密钥列表加载失败') })
     return () => { cancelled = true }
-  }, [open])
+  }, [open, apiKeysEnabled])
 
   function toggleScope(scope: ApiScope) {
     setKeyScopes((prev) => (prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]))
@@ -124,13 +124,14 @@ export function SettingsPanel({ open, onClose, user, onLogout }: {
                 <div>{provider.label}{provider.model && provider.model !== 'platform-selected' ? <span className="hint mono"> · {provider.model}</span> : null}</div>
                 {provider.error && <div className="hint">{provider.error}</div>}
               </div>
-              <Badge tone={provider.status === 'ok' ? 'ok' : ['unverified', 'unauthenticated'].includes(provider.status) ? 'warn' : 'err'}>
+              <Badge tone={provider.status === 'ok' ? 'ok' : ['unverified', 'unauthenticated'].includes(provider.status) ? 'warn' : provider.status === 'unconfigured' ? 'neutral' : 'err'}>
                 {provider.status === 'ok' ? '连通' : provider.status === 'unverified' ? '已配置' : provider.status === 'unconfigured' ? '未配置' : provider.status === 'unauthenticated' ? '未登录' : '连接失败'}
               </Badge>
             </div>)}</div>
           </>
         })()}
       </section>
+      {apiKeysEnabled && (
       <section>
         <div className="spread" style={{ marginBottom: 8 }}>
           <div className="field-label">API 密钥</div>
@@ -182,6 +183,7 @@ export function SettingsPanel({ open, onClose, user, onLogout }: {
           ))}</div>
         )}
       </section>
+      )}
       <section><div className="field-label">本轮范围</div><div className="hint" style={{ lineHeight: 1.8 }}>
         拍照上传、双通道识别、回显确认、题目定位、首次批改、艾宾浩斯复习、费曼重讲、错题台账及 PDF 归档。
         整卷导入和同类题推荐尚未开放。

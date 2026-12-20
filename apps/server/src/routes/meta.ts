@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { ApiError } from '../lib/errors'
+import { env } from '../env'
 import { SAMPLES } from '../bank/samples'
 import { allQuestions, bankInfo } from '../bank/questions'
 import { bankQuestionsFresh, bankTopicCounts } from '../bank/loader'
@@ -13,6 +14,7 @@ export default async function metaRoutes(app: FastifyInstance) {
     const topicCounts = bankTopicCounts()
     return {
       mode: gatewayMode(),
+      auth_mode: env.authMode,
       is_mock: false,
       error_labels: ERROR_LABELS,
       samples: SAMPLES.map(s => ({ sample_id: s.sample_id, title: s.title, tag: s.tag, image_url: `/samples/${s.image_file}`, question_id: s.question_id })),
@@ -24,7 +26,16 @@ export default async function metaRoutes(app: FastifyInstance) {
         // 题库数据文件状态（导入后从这里看是否生效）
         source: { file: bankInfo().file, ok: bankInfo().ok, count: bankInfo().count, loaded_at: bankInfo().loaded_at },
       },
-      features: { review_scheduling: true, feynman_followup: true, pdf_archive: true, similar_questions: false, asr: asrConfigured() },
+      features: {
+        review_scheduling: true,
+        feynman_followup: true,
+        pdf_archive: true,
+        similar_questions: false,
+        asr: asrConfigured(),
+        local_auth: env.authMode !== 'platform',
+        api_keys: env.apiKeysEnabled,
+        archive: env.archiveMode,
+      },
     }
   })
   app.get('/api/bank/graph', async req => {

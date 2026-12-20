@@ -121,7 +121,11 @@ export default function App() {
           </span>
         </header>
         <main className="shell">
-          <LoginView onAuthed={setUser} />
+          <LoginView
+            onAuthed={setUser}
+            authMode={state.meta?.auth_mode}
+            metaLoaded={Boolean(state.meta)}
+          />
         </main>
         <footer className="footnote">{FOOTNOTE}</footer>
       </>
@@ -309,6 +313,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         user={user}
         onLogout={handleLogout}
+        apiKeysEnabled={Boolean(state.meta?.features?.api_keys)}
       />
     </div>
   )

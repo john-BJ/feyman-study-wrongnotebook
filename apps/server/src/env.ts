@@ -20,11 +20,27 @@ function envSec(name: string, fallback: number): number {
   const value = Number(process.env[name])
   return Number.isFinite(value) && value > 0 ? value : fallback
 }
-/** 兼容旧开关：MODEL_MODE 优先；DIRECT_MODELS=0 等价 MODEL_MODE=platform */
+const isRdfzHosted = Boolean(envStr('RDFZ_APPLICATION_TOKEN'))
+/** 兼容旧开关：MODEL_MODE 优先；DIRECT_MODELS=0/1 次之；rdfz.ai 托管环境默认 platform */
 function resolveModelMode(): 'auto' | 'direct' | 'platform' {
   const raw = envStr('MODEL_MODE')
   if (raw === 'auto' || raw === 'direct' || raw === 'platform') return raw
-  return envStr('DIRECT_MODELS', '1') === '0' ? 'platform' : 'auto'
+  const legacy = envStr('DIRECT_MODELS')
+  if (legacy === '0') return 'platform'
+  if (legacy === '1') return 'auto'
+  return isRdfzHosted ? 'platform' : 'auto'
+}
+/** 身份模式：显式 AUTH_MODE 优先；rdfz.ai 托管环境默认仅使用平台学生身份 */
+function resolveAuthMode(): 'platform' | 'local+platform' {
+  const raw = envStr('AUTH_MODE')
+  if (raw === 'platform' || raw === 'local+platform') return raw
+  return isRdfzHosted ? 'platform' : 'local+platform'
+}
+/** 归档默认开关：rdfz.ai 托管容器根文件系统与 /data 根目录只读，默认关闭避免 EROFS */
+function resolveArchiveMode(): boolean {
+  const raw = envStr('ARCHIVE_MODE')
+  if (raw) return raw !== '0'
+  return !isRdfzHosted
 }
 /** 归档默认目录：有学校数据根时放学校数据卷下，否则 data/archive */
 function defaultArchiveRoot(): string {
@@ -36,6 +52,8 @@ function defaultArchiveRoot(): string {
   return path.join(APP_ROOT, 'data', 'archive')
 }
 const modelMode = resolveModelMode()
+const authMode = resolveAuthMode()
+const archiveMode = resolveArchiveMode()
 export const PUBLIC_SAMPLE_DIR = path.resolve('public', 'samples')
 // 题库位置：发布包内自带一份（build 时复制到入口目录），源码态用仓库根 assets/bank。
 // 这样宿主只复制 build/server/dist 就能加载题库，不再依赖工作目录或外置文件。
@@ -43,6 +61,7 @@ const packagedBank = path.join(path.dirname(fileURLToPath(import.meta.url)), 'as
 const repoBank = path.join(APP_ROOT, 'assets', 'bank', 'questions.json')
 const defaultBank = fs.existsSync(packagedBank) ? packagedBank : repoBank
 export const env = {
+  isRdfzHosted,
   llmTimeoutSec: envSec('LLM_TIMEOUT_SEC', 120),
   // PaddleOCR-VL 单次请求常见 30–70s，超时过短会误判失败
   ocrTimeoutSec: envSec('OCR_TIMEOUT_SEC', 150),
@@ -51,10 +70,12 @@ export const env = {
   directModels: modelMode !== 'platform',
   /** 模型模式：auto（有直连走直连，否则/失败回退平台）| direct（只走直连）| platform（只走平台模型） */
   modelMode,
-  /** 身份模式：local+platform（默认，保留本地账号）| platform（仅 rdfz.ai 学生身份） */
-  authMode: (envStr('AUTH_MODE') === 'platform' ? 'platform' : 'local+platform') as 'platform' | 'local+platform',
+  /** 身份模式：local+platform（本地/自托管默认）| platform（rdfz.ai 托管默认，仅平台学生身份） */
+  authMode,
+  /** 外部 API Key 管理开关：rdfz.ai 托管模式默认关闭 */
+  apiKeysEnabled: authMode !== 'platform' && !isRdfzHosted,
   /** 数据存档 */
-  archiveMode: envStr('ARCHIVE_MODE', '1') !== '0',
+  archiveMode,
   archiveRoot: path.resolve(APP_ROOT, envStr('ARCHIVE_ROOT') || defaultArchiveRoot()),
   asrArchive: envStr('ASR_ARCHIVE', '1') !== '0',
   asrKeepDays: Math.max(0, Number(envStr('ASR_ARCHIVE_KEEP_DAYS', '180')) || 0), // 0 = 永久
