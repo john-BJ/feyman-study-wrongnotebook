@@ -476,25 +476,62 @@ export async function liveFeynman(input: { prompt: string; payload: string; time
  * 费曼追问生成：首次批改时生成，存入 feynman_probes，默认不对用户展示原文。
  * 只接收结构化上下文，不传图片、不传账号信息。
  */
-const PROBE_SYSTEM =
-  '你在为一道错题设计"追问"，用途是检验学生是否真的理解，而不是让学生复述答案。' +
-  '追问要直击：①本次错误所在步骤的错因；②这一步的关键思路；③本题难点。' +
-  '每条 ≤60 字、第一人称、口语化，禁止"请解释/请说明/请指出/请回答"。' +
-  '同时给出 target_error（七类错因之一）、key_idea（这一步为什么必须这么做）、difficulty（1-3）。' + JSON_ONLY
-
 export async function liveFeynmanProbe(input: { payload: string; timeoutMs: number }): Promise<{
-  probes: { probe_text: string; target_error: string; key_idea: string; difficulty: number; probe_type: string }[]
+  probes: { probe_text: string; target_error: string; key_idea: string; difficulty: number; probe_type: string; target_step?: number }[]
 }> {
-  const content = await completeForRole('feynman_probe', [
-    { role: 'system', content: PROBE_SYSTEM },
-    {
-      role: 'user',
-      content:
-        `上下文：${input.payload}\n\n按此 schema 输出：{"probes":[{"probe_text":"","target_error":"概念误用",` +
-        '"key_idea":"","difficulty":2,"probe_type":"causality"}]}。probe_type 取：counterexample/boundary/causality/transfer；' +
-        'target_error 只能取：' + ERROR_LABELS.join('、') + '。最多 3 条。',
-    },
-  ], 2000, input.timeoutMs, { signal: reqSignal() })
+  // T2（v0.6.7）+ Q1（V0.7.0）：读 payload 里的 probe_kind 与 wrong_steps
+  let topicMode = false
+  let wrongStepsCount = 0
+  try {
+    const parsed = JSON.parse(input.payload)
+    topicMode = parsed?.probe_kind === 'topic'
+    wrongStepsCount = Array.isArray(parsed?.wrong_steps) ? parsed.wrong_steps.length : 0
+  } catch {
+    topicMode = false
+  }
+  const wrongHint =
+    wrongStepsCount > 0
+      ? '学生在批改页标记了做错的步骤（见 payload.wrong_steps，含步骤目标、公式与学生写法）。' +
+        '必须优先以这些被标步骤作为追问靶点：直击被标步骤的错误点与关键思路，每条给出 target_step（被标步骤序号）。'
+      : ''
+  const relevanceRule =
+    '相关性硬规则：每条追问必须落在本题上下文里——引用题干/步骤目标/公式/学生写法/错因中的具体内容（至少一处本题原词或公式片段），' +
+    '让学生只能围绕这道题这一步作答；禁止空泛套话（如"这一步为什么这么做""你是怎么想的""能讲讲思路吗"），' +
+    '禁止引入上下文没有的知识点、条件或另一道题；禁止脱离本次错因、关键思路与难点另起话题。'
+  const systemPrompt = topicMode
+    ? '你在为高中数学题设计"题目级"讲解检验追问：学生还没作答，先按这道题的知识点预设 2–3 个最容易出错的点。' +
+      '每条 ≤60 字、第一人称、口语化，禁止"请解释/请说明/请指出/请回答"；只针对题目本身，不假设学生的具体错误。' +
+      relevanceRule +
+      '同时给出 target_error（七类错因之一）、key_idea（该知识点在这道题里为什么关键）、difficulty（1-3）。' +
+      JSON_ONLY
+    : '你在为一道错题设计"追问"，用途是检验学生是否真的理解，而不是让学生复述答案。' +
+      '追问要直击：①本次错误所在步骤的错因；②这一步的关键思路；③本题难点。' +
+      wrongHint +
+      relevanceRule +
+      '每条 ≤60 字、第一人称、口语化，禁止"请解释/请说明/请指出/请回答"。' +
+      '同时给出 target_error（七类错因之一）、key_idea（这一步为什么必须这么做）、difficulty（1-3）。' +
+      JSON_ONLY
+  const content = await completeForRole(
+    'feynman_probe',
+    [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content:
+          `上下文：${input.payload}\n\n按此 schema 输出：{"probes":[{"probe_text":"","target_error":"概念误用",` +
+          '"key_idea":"","difficulty":2,"probe_type":"causality"' +
+          (wrongStepsCount > 0 ? ',"target_step":1' : '') +
+          '}]}。probe_type 取：counterexample/boundary/causality/transfer；' +
+          (wrongStepsCount > 0 ? '存在被标错步时，target_step 取该条追问针对的被标步骤序号；' : '') +
+          'target_error 只能取：' +
+          ERROR_LABELS.join('、') +
+          '。最多 3 条。',
+      },
+    ],
+    2000,
+    input.timeoutMs,
+    { signal: reqSignal() },
+  )
   const raw = parseJsonObject(content)
   const rows = Array.isArray(raw?.probes) ? raw.probes : []
   const probes = rows
@@ -504,6 +541,7 @@ export async function liveFeynmanProbe(input: { payload: string; timeoutMs: numb
       key_idea: String(p?.key_idea ?? '').trim(),
       difficulty: Math.min(3, Math.max(1, Number(p?.difficulty) || 2)),
       probe_type: String(p?.probe_type ?? 'causality'),
+      ...(Number.isInteger(Number(p?.target_step)) ? { target_step: Number(p.target_step) } : {}),
     }))
     .filter((p: { probe_text: string }) => p.probe_text)
     .slice(0, 3)
