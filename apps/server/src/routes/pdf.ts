@@ -5,7 +5,7 @@ import { requireUser } from '../auth'
 import { env, getPdfDir } from '../env'
 import { ApiError, err } from '../lib/errors'
 import { repo } from '../store/db'
-import { generatePdf } from '../modules/pdf/render'
+import { detectBrowserPath, generatePdf } from '../modules/pdf/render'
 
 /**
  * PDF 归档接口（与独立站同名同语义）。
@@ -65,6 +65,13 @@ function view(record: {
 }
 
 export default async function pdfRoutes(app: FastifyInstance) {
+  /** 导出能力：有可用浏览器时出真 PDF，否则出可打印 HTML；前端据此统一按钮文案与产物类型 */
+  app.get('/api/pdf-capability', async req => {
+    requireUser(req)
+    const canRenderPdf = env.pdfRenderer !== 'html' && Boolean(detectBrowserPath())
+    return { format: canRenderPdf ? 'pdf' : 'html' }
+  })
+
   /** 单题导出：最常用的入口，同步生成（1–2 秒） */
   app.post('/api/pdf/single', async req => {
     const user = requireUser(req)

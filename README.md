@@ -2,11 +2,11 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.6.0-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.4-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.6.0**（在 V0.5.8 基础上合并本地账号/模型网关/数据存档/探活修复，并同步主库 `john-BJ/-` V0.7.0–V0.9.2 的业务能力与前端体验）
+**当前版本：V0.9.4**（同步主库 V0.9.4 公开站点走查修复：逐步判定防误判、模型公式 `$…$` 定界符清洗、带手写步骤的填空题走确认与逐步判分、次生错误归一、OCR 技术告警清理、内部文案清理、导出按钮/提示/文件类型一致；保留 rdfz 宿主接入与托管约束，题库沿用本仓基线）
 
 > 本版新增能力：多题识别、AI 步骤切分与逐步判分、知识标签、选择题/填空题直接解析、权威题源与同类题推荐（联网项在托管环境默认关闭）、公式降级与费曼页原题/复做拍照；详见 [CHANGELOG.md](CHANGELOG.md) 的 `[0.6.0]` 条目。
 
@@ -18,6 +18,18 @@
 > （见 [docs/identity-provider.md](docs/identity-provider.md)）。
 
 面向高中理科错题的 Web 应用。核心不是"给答案"，而是把一道错题拆成可追溯的步骤，定位**第一处偏离标准解的步骤**，再通过间隔复习与费曼式重讲验证是否真的掌握。
+
+## V0.9.4 同步说明（2026-12-21）
+
+- **同步来源**：主库 `john-BJ/-` `V0.9.4`（公开站点走查修复）。
+- **同步内容**：
+  - 逐步判定防误判（`lib/math-direction.ts`、`steps/audit.ts`、`modules/judge.ts`、`grade/service.ts`）：只有同一组对象方向真的写反才判「符号错误」，其余交给等价/模型核验；`AUDIT_PROMPT` 明确漏解/推理链断裂/概念误用的判词口径。
+  - 模型公式定界符清洗（`lib/math-delims.ts`、`gateway/live.ts`、`steps/normalize.ts`、`grade/service.ts`、前端 `lib/mixed.ts` / `components/Tex.tsx`）：`$…$` / `$$…$$` / `\(…\)` / `\[…\]` 在入库与渲染前剥离，兼容旧记录。
+  - 带手写步骤的选择/填空题不再直接出答案（`modules/direct-answer.ts`、`routes/flow.ts`、`store/useFlow.ts`、`pages/MultiResultView.tsx`），改走回显确认 → 逐步判分 → 错因/费曼。
+  - 次生错误去重、按步号升序并排除首错步（`collectSecondaryErrors`）；OCR 版面/置信度技术告警改为服务端 debug 日志；清理用户界面「接口桩 / 下一迭代 / 联调 / model_solution / 本机未装 Chrome/Edge」等文案；新增 `GET /api/pdf-capability`，导出按钮、提示与下载文件类型保持一致。
+  - 保留 rdfz 宿主适配（`getUploadDir`、`await startTask`、宿主身份注入、模型网关、`/v1`、托管环境联网默认关闭等），不改接口字段与数据结构。
+- **验证**：`pnpm run test:unit` 117/117；`pnpm run test:symbols` 7/8（通过线 ≥6）；`pnpm run test:pdf`（宿主）32/32；`pnpm run test:templates` 23/23；server typecheck、web `tsc --noEmit`、`pnpm run build`、`pnpm run verify:rdfz`（16/16）、`check:secrets` 通过；页面标题显示 `V0.9.4`。
+- **版本说明**：本仓版本号由 `0.6.0` 统一到 `0.9.4`，与主库及扣子站保持同一版本标记。
 
 ## V0.6.0 同步说明（2026-12-20）
 

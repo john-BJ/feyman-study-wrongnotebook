@@ -2,6 +2,24 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.4] - 2026-12-21
+
+同步主库 `john-BJ/-` V0.9.4 的公开站点走查修复；版本号由 `0.6.0` 统一为 `0.9.4`。不改接口字段与数据结构，旧记录兼容。
+
+### 修改内容
+
+- **逐步判定防误判**：`modules/steps/audit.ts`、`modules/judge.ts`、`grade/service.ts` 删除「比较符序列不同即判 `wrong/符号错误` 并跳过核验」的早退规则；新增 `lib/math-direction.ts` 的 `isReversedComparison()`，仅在「同一组对象、比较方向真的写反」时判符号错误，其余交给字符串/SymPy 等价或模型按判据核验，模型不可用时返回 `partial`；`AUDIT_PROMPT` 补充判词口径。
+- **模型公式 `$` 定界符**：新增 `lib/math-delims.ts` 的 `stripMathDelims()`；`gateway/live.ts` 解析解题/直答结果时清洗 `answer`、`nodes[].formula`、`derivation[].latex`，`steps/normalize.ts` 与 `gradeConfirmed` 入库前兜底清洗；前端 `lib/mixed.ts` + `components/Tex.tsx` 渲染前剥离，兼容旧记录。
+- **带手写步骤的填空题**：`modules/direct-answer.ts` 新增 `shouldDirectAnswer()`，`routes/flow.ts` 识别分流与确认校验同步调整；`/api/direct-answers` 对带步骤题目返回 400 `NOT_DIRECT_TYPE`；前端 `isDirectQuestion()` 同步。
+- **次生错误**：`grade/service.ts` 新增 `collectSecondaryErrors()`，只保留首错步之后的步、兜底不再用 `i+1` 猜步号、同一步去重（优先带标签）并升序。
+- **文案与告警**：确认页不再展示 OCR 版面/置位置信度技术告警（改为服务端 debug 日志）；`locate/service.ts` 与台账详情清理「接口桩 / 下一迭代 / 联调 / model_solution」；新增 `GET /api/pdf-capability`，批改页/台账详情/台账合订按钮与提示按能力显示「导出 PDF」或「导出可打印页（HTML）」，不再暴露「本机未装 Chrome/Edge」。
+- **测试**：引入 `tests/unit/step-audit-v094.test.ts`（9 例）。
+
+### 验证
+
+- `pnpm run test:unit`：117/117；`pnpm run test:symbols`：7/8（通过线 ≥6）；`pnpm run test:pdf`（宿主）：32/32；`pnpm run test:templates`：23/23。
+- server typecheck、web `tsc --noEmit`、`pnpm run build`、`pnpm run verify:rdfz`（16/16）、`pnpm run check:secrets` 全部通过；构建产物与页面标题为 `错题本 · 费曼融合 V0.9.4`。
+
 ## [0.6.0] - 2026-12-20
 
 本版合并两部分内容：① 会前已完成并随 PR #4 合入的 rdfz 增强（本地账号、模型网关与 `/v1`、数据存档、探活修复、托管默认配置）；② 同步主库 `john-BJ/-` **V0.7.0 – V0.9.2**（`18822b5`）的业务能力与前端体验。托管环境（检测到 `RDFZ_APPLICATION_TOKEN`）的所有默认收缩与“联网能力默认关闭”策略保持不变。
