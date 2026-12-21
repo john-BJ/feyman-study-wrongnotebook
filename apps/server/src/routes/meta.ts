@@ -8,6 +8,7 @@ import { GRAPHS } from '../bank/graph'
 import { gatewayMode } from '../gateway'
 import { asrConfigured } from '../model-providers'
 import { ERROR_LABELS } from '../types'
+import { getDualStatus } from '../locate/dual-index'
 
 export default async function metaRoutes(app: FastifyInstance) {
   app.get('/api/meta', async () => {
@@ -38,7 +39,11 @@ export default async function metaRoutes(app: FastifyInstance) {
         /** 主库 V0.7+ 新增：权威题源/联网补充在 rdfz.ai 托管容器默认关闭（需显式 env 开启） */
         official: env.official.enabled,
         similar_online: env.similar.online.enabled,
+        /** V0.9.5：双路检索互校（携带向量能力；托管环境 vector_state 恒为 disabled） */
+        dual_retrieval: true,
       },
+      /** 双路检索状态（非敏感：不含题干/密钥/向量） */
+      dual_status: getDualStatus(),
     }
   })
   app.get('/api/bank/graph', async req => {

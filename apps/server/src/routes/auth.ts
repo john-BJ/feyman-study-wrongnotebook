@@ -4,6 +4,7 @@ import { env } from '../env'
 import { identityProvider } from '../identity'
 import { checkAccount, firstLogin, login, logoutLocal } from '../local-auth'
 import { ApiError } from '../lib/errors'
+import { profileExtras } from '../profiles'
 
 type AuthBody = {
   account?: string
@@ -50,9 +51,16 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.get('/api/auth/me', async (req) => {
     const user = identityProvider().resolve(req)
+    // 账号层/档案层：宿主身份下 me 属公开 GET（不进入 withRepository 数据域），
+    // 取不到档案列表时回退空值，不影响既有 me 形状；前端档案一律走 /api/profiles。
+    let extras: { profiles: unknown[]; default_profile_id: string } = { profiles: [], default_profile_id: '' }
+    if (user) {
+      try { extras = profileExtras(user) } catch { extras = { profiles: [], default_profile_id: user.user_id } }
+    }
     return {
       user: user ?? null,
       auth: user ? (user.user_id.startsWith('local:') ? 'local' : 'host') : null,
+      ...extras,
     }
   })
 

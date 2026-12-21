@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type ApiKeySummary, type ApiScope, type ModelsHealth, type PublicUser } from '../lib/api'
+import { api, type ApiKeySummary, type ApiScope, type ModelsHealth, type Profile, type PublicUser } from '../lib/api'
 import { Modal } from './Modal'
 import { Badge, Banner, Spinner } from './ui'
 
@@ -16,12 +16,15 @@ export function SettingsPanel({
   open,
   onClose,
   user,
+  activeProfile,
   onLogout,
   apiKeysEnabled = false,
 }: {
   open: boolean
   onClose: () => void
   user: PublicUser
+  /** V0.9.5：当前学习档案（设置面板区分账号层与档案层） */
+  activeProfile?: Profile | null
   onLogout: () => void
   /** rdfz：外部 API 密钥管理开关（features.api_keys；托管环境关闭） */
   apiKeysEnabled?: boolean
@@ -90,16 +93,16 @@ export function SettingsPanel({
       .catch(() => { /* 剪贴板不可用时用户可手动复制 */ })
   }
 
-  async function exportMine() {
+  async function exportData(all: boolean) {
     setExporting(true)
     setExportError(null)
     try {
-      const data = await api.exportData()
+      const data = all ? await api.exportAll() : await api.exportData()
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `cuoti-export-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = `cuoti-export-${all ? 'all-profiles' : 'profile'}-${new Date().toISOString().slice(0, 10)}.json`
       a.click()
       URL.revokeObjectURL(url)
     } catch (e) {
@@ -136,7 +139,24 @@ export function SettingsPanel({
                 {displayId}
               </div>
             </div>
-            <Badge tone="neutral">数据已隔离</Badge>
+            <Badge tone="neutral">账号</Badge>
+          </div>
+        </section>
+
+        <section>
+          <div className="field-label">当前学习档案</div>
+          <div className="account-card">
+            <div className="avatar">{(activeProfile?.name ?? '档').slice(0, 1)}</div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600 }}>{activeProfile?.name ?? '默认学习档案'}</div>
+              <div className="hint mono" style={{ overflowWrap: 'anywhere' }}>
+                {activeProfile?.profile_id ?? '—'}
+              </div>
+            </div>
+            {activeProfile?.is_default ? <Badge tone="neutral">默认档案</Badge> : <Badge tone="info">独立档案</Badge>}
+          </div>
+          <div className="hint" style={{ marginTop: 6 }}>
+            学习档案相互隔离：错题、复习、费曼、PDF 与配额按档案区分；公共题池去标识化后全站共享。
           </div>
         </section>
 
@@ -250,11 +270,16 @@ export function SettingsPanel({
         <section>
           <div className="field-label">数据</div>
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <span className="hint">导出本人错题、复习与讲解记录（JSON），不含追问原文与密钥。</span>
-            <button className="btn btn-sm" onClick={() => void exportMine()} disabled={exporting}>
-              {exporting ? <Spinner /> : null}
-              {exporting ? '打包中…' : '导出我的数据'}
-            </button>
+            <span className="hint">导出错题、复习与讲解记录（JSON），不含追问原文与密钥。可只导出当前学习档案，或导出账号下全部档案。</span>
+            <span className="row" style={{ gap: 8, flexShrink: 0 }}>
+              <button className="btn btn-sm btn-primary" onClick={() => void exportData(false)} disabled={exporting}>
+                {exporting ? <Spinner /> : null}
+                {exporting ? '打包中…' : '导出当前档案'}
+              </button>
+              <button className="btn btn-sm" onClick={() => void exportData(true)} disabled={exporting}>
+                导出全部档案
+              </button>
+            </span>
           </div>
           {exportError && <Banner tone="err">{exportError}</Banner>}
         </section>

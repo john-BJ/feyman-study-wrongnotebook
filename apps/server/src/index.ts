@@ -6,8 +6,11 @@ import { requireUser } from './auth'
 import { localUserDataRoot, resolveLocalUserFromAuthHeader } from './local-auth'
 import { ApiError } from './lib/errors'
 import { logger } from './lib/logger'
+import { warmDualIndex } from './locate/dual-index'
 
 const app = await buildApp()
+// 双路检索向量索引后台预热；rdfz 托管默认关闭（不发出网请求、不写盘），直接置 disabled
+warmDualIndex()
 
 function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })

@@ -94,3 +94,10 @@ DATA_DIR=.qa/identity PROVIDER_MODE=mock pnpm exec tsx scripts/qa-identity.ts
 | PDF 归档 | `modules/pdf` + `routes/pdf.ts`（单题/合订/降级/幂等/配额） | 同左；产物按 `dataRoot` 隔离，下载按宿主身份鉴权 | P4（v0.4.4） |
 | 未命中联网取证 / 自解自检 | `websearch.ts` / `agent.ts` | **不迁移**（宿主不出网、不持密钥） | — |
 | 用户协议勾选 | `TermsGate` + `/api/legal/terms` | **不迁移**（宿主负责合规） | — |
+
+## 账号层与档案层（V0.9.5 多档案 · rdfz 适配）
+
+- **账号层（`requireAccount` / 原 `requireUser`）**：rdfz 的 `IdentityProvider.resolve(req?)` 仍由宿主注入 student（或本地账号），`req` 可为空（AsyncLocalStorage）；`user_id = account_id` 为 `platform:` 前缀的宿主学生 id。登录/身份检查/档案管理（`/api/profiles*`）/模型设置/`?all=1` 全账号导出为账号级，**忽略 `X-Profile-Id`**。
+- **档案层（`requireOwner(req?)`，`apps/server/src/owner.ts`）**：无 `X-Profile-Id` → 默认档案（`profile_id = owner_id = account_id`，惰性 `ensureDefaultProfile`，旧数据零迁移）；有 `X-Profile-Id` → 必须归属当前账号且未归档，否则统一 `404 PROFILE_NOT_FOUND`。业务数据一律用 `OwnerPrincipal.user_id`（档案 `owner_id`）隔离；`display_name` 为档案名（PDF 封面/导出）；`account_id` 只用于配额与公共题池。
+- rdfz 差异：`store/db.ts` 的 `empty()` 在加 `profiles: []` 时保留 `asr_utterances` 等 rdfz 表；`routes/export.ts` 的 `?all=1` 含 ASR 字段但只按归属过滤；`routes/keys.ts`、`routes/archive.ts`、`routes/v1/*` 属账号/宿主能力，保持 `requireAccount`（`/v1` 走 API Key，不走用户会话）；`routes/flow.ts` 的异步任务保留 `await startTask(...)` 并在启动时捕获 owner。
+- 宿主模式下 `/api/auth/me` 属公开 GET（不进入 `withRepository` 数据域），档案列表由前端统一走 `/api/profiles`；`me` 追加的 `profiles/default_profile_id` 在无数据作用域时回退空值，不改变既有 `me` 形状。

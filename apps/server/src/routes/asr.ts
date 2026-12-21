@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
-import { requireUser } from '../auth'
+import { requireOwner } from '../owner'
 import { env, getAudioDir } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId, nowIso } from '../lib/util'
@@ -17,7 +17,7 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024
  */
 export default async function asrRoutes(app: FastifyInstance) {
   app.post('/api/asr', async (req) => {
-    const user = requireUser(req)
+    const user = requireOwner(req)
     if (!asrConfigured()) {
       throw new ApiError(503, 'ASR_UNAVAILABLE', '语音转写模型未配置，请使用文字作答', '需配置 SILICONFLOW_KEY_ASR 与 MODEL_ASR')
     }

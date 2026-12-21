@@ -60,8 +60,20 @@ export const PUBLIC_SAMPLE_DIR = path.resolve('public', 'samples')
 const packagedBank = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'bank', 'questions.json')
 const repoBank = path.join(APP_ROOT, 'assets', 'bank', 'questions.json')
 const defaultBank = fs.existsSync(packagedBank) ? packagedBank : repoBank
+function boundedNumber(v: string | undefined, fallback: number, min: number, max: number, integer = false): number {
+  const raw = String(v ?? '').trim()
+  const n = Number(raw === '' ? fallback : raw)
+  const safe = Number.isFinite(n) ? (integer ? Math.trunc(n) : n) : fallback
+  return Math.min(max, Math.max(min, safe))
+}
+const resolvedDataDir = path.resolve(APP_ROOT, envStr('DATA_DIR', 'data'))
+const rawDualIndexFile = envStr('DUAL_INDEX_FILE')
+const resolvedDualIndexFile = rawDualIndexFile ? path.resolve(APP_ROOT, rawDualIndexFile) : path.join(resolvedDataDir, 'index', 'dual-retrieval.json')
+
 export const env = {
   isRdfzHosted,
+  /** 本地/自托管数据根（向量索引等派生缓存默认落在这里；宿主请求数据用 currentDataRoot()） */
+  dataDir: resolvedDataDir,
   llmTimeoutSec: envSec('LLM_TIMEOUT_SEC', 120),
   // PaddleOCR-VL 单次请求常见 30–70s，超时过短会误判失败
   ocrTimeoutSec: envSec('OCR_TIMEOUT_SEC', 150),
@@ -148,6 +160,25 @@ export const env = {
   locateMargin: Number(envStr('LOCATE_MARGIN', '0.08')) || 0.08,
   /** 高于该相似度视为强命中（同模板换数字的误命中主要出现在中段区间） */
   locateHighScore: Number(envStr('LOCATE_HIGH_SCORE', '0.85')) || 0.85,
+
+  /* ---------------- 双路检索互校（题库指纹 + 向量召回；托管默认关闭） ---------------- */
+  dual: {
+    mode: (envStr('DUAL_RETRIEVAL', 'auto') || 'auto') as 'auto' | 'off',
+    /** rdfz 托管/平台模型模式：不发起任何出网嵌入请求，vector_state='disabled' */
+    hostedDisabled: isRdfzHosted || modelMode === 'platform',
+    embedding: {
+      provider: (envStr('EMBEDDING_PROVIDER', 'siliconflow') || 'siliconflow') as 'siliconflow' | 'none',
+      baseUrl: envStr('EMBEDDING_BASE_URL') || envStr('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1'),
+      key: envStr('EMBEDDING_KEY') || envStr('SILICONFLOW_KEY_DEEPSEEK'),
+      model: envStr('MODEL_EMBEDDING', 'BAAI/bge-m3') || 'BAAI/bge-m3',
+      timeoutSec: boundedNumber(envStr('EMBEDDING_TIMEOUT_SEC'), 15, 1, 120),
+      batchSize: boundedNumber(envStr('EMBEDDING_BATCH_SIZE'), 32, 1, 64, true),
+      vectorTopK: boundedNumber(envStr('VECTOR_TOP_K'), 5, 3, 20, true),
+      hitThreshold: boundedNumber(envStr('VECTOR_HIT_THRESHOLD'), 0.8, 0, 1),
+      margin: boundedNumber(envStr('VECTOR_MARGIN'), 0.03, 0, 1),
+      indexFile: resolvedDualIndexFile,
+    },
+  },
   /** 解题自检（第二遍验算修订）：默认开启，可用 REASON_SELF_CHECK=0 关闭 */
   reasonSelfCheck: envStr('REASON_SELF_CHECK', '1') !== '0',
 

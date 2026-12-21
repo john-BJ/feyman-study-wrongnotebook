@@ -115,12 +115,17 @@ async function runChild() {
     check('asrConfigured=false 且无直连目标', asrConfigured() === false && targetsForRole('ocr').length === 0 && targetsForRole('asr').length === 0)
     const { buildApp } = await import('../apps/server/src/app')
     const { lessonRequests } = await import('../apps/server/src/host')
+    const { withRepository } = await import('../apps/server/src/store/db')
     const app = await buildApp({ logger: false })
     const dataRoot = path.join(base, 'host-data')
     fs.mkdirSync(dataRoot, { recursive: true })
+    // 与生产链路一致：宿主请求在 withRepository 数据域内派发（V0.9.5 的 requireOwner 会读档案表）
     const res = await lessonRequests.run(hostInput(dataRoot, 's102') as never, async () => {
       await Promise.resolve()
-      return app.inject({ method: 'POST', url: '/api/asr' })
+      return withRepository(dataRoot, async () => {
+        await Promise.resolve()
+        return app.inject({ method: 'POST', url: '/api/asr' })
+      })
     })
     check('/api/asr 返回 503 ASR_UNAVAILABLE', res.statusCode === 503 && JSON.parse(res.body).error?.code === 'ASR_UNAVAILABLE', res.body.slice(0, 160))
     await app.close()

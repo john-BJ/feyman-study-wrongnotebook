@@ -5,6 +5,22 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string) { super(message) }
 }
 export interface PublicUser { user_id: string; email?: string; username?: string; display_name: string }
+/** V0.9.5：账号下的学习档案（默认档案 owner_id === account_id） */
+export interface Profile {
+  profile_id: string
+  account_id: string
+  owner_id: string
+  name: string
+  is_default: boolean
+  created_at: string
+  updated_at: string
+  archived_at: string | null
+}
+export interface ProfilesView {
+  items: Profile[]
+  default_profile_id: string
+  active_limit: number
+}
 export interface AccountCheck {
   account: string
   status: 'available' | 'exists'
@@ -24,6 +40,20 @@ export interface ApiKeySummary {
 export interface ApiKeyCreated { key: ApiKeySummary; secret: string }
 
 const AUTH_TOKEN_KEY = 'cuoti_auth_token'
+const PROFILE_KEY = 'cuoti.profile'
+/** 当前学习档案 id：由 App 在档案列表确定后设置；request / 上传 XHR / PDF 下载统一附带 X-Profile-Id */
+let activeProfileId = (() => { try { return localStorage.getItem(PROFILE_KEY) ?? '' } catch { return '' } })()
+export function getActiveProfileId(): string { return activeProfileId }
+export function setActiveProfile(id: string | null | undefined): void {
+  activeProfileId = String(id ?? '').trim()
+  try {
+    if (activeProfileId) localStorage.setItem(PROFILE_KEY, activeProfileId)
+    else localStorage.removeItem(PROFILE_KEY)
+  } catch { /* 隐私模式忽略 */ }
+}
+function profileHeader(): Record<string, string> {
+  return activeProfileId ? { 'x-profile-id': activeProfileId } : {}
+}
 export function getAuthToken(): string {
   try { return localStorage.getItem(AUTH_TOKEN_KEY) ?? '' } catch { return '' }
 }
@@ -53,7 +83,7 @@ export async function restoreSession(): Promise<PublicUser | null> {
     const response = await fetch(lessonUrl('api/auth/me'), {
       cache: 'no-store',
       credentials: 'same-origin',
-      headers: authHeader(),
+      headers: { ...authHeader(), ...profileHeader() },
       signal: identitySignal(),
     })
     if (!response.ok) return null
@@ -67,13 +97,15 @@ export async function logout(): Promise<void> {
   const token = getAuthToken()
   if (token) {
     try {
-      await fetch(lessonUrl('api/auth/logout'), { method: 'POST', credentials: 'same-origin', headers: authHeader() })
+      await fetch(lessonUrl('api/auth/logout'), { method: 'POST', credentials: 'same-origin', headers: { ...authHeader(), ...profileHeader() } })
     } catch { /* 网络失败也清理本地令牌 */ }
     clearAuthToken()
+    setActiveProfile(null)
     invalidateIdentity()
     return
   }
   // 宿主身份由平台切换与退出
+  setActiveProfile(null)
   invalidateIdentity()
   requestPlatformLogin()
 }
@@ -81,7 +113,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   const epoch = identityVersion()
   const signal = identitySignal()
   const headers = new Headers(init.headers)
-  for (const [name, value] of Object.entries(authHeader())) if (!headers.has(name)) headers.set(name, value)
+  for (const [name, value] of Object.entries({ ...authHeader(), ...profileHeader() })) if (!headers.has(name)) headers.set(name, value)
   if (init.body && !(init.body instanceof FormData)) headers.set('content-type', 'application/json')
   const response = await fetch(lessonUrl(`api${path}`), { ...init, headers, credentials: 'same-origin', cache: 'no-store', signal })
   signal.throwIfAborted()
@@ -124,6 +156,7 @@ export const api = {
       xhr.open('POST', lessonUrl('api/uploads' + (opts.sampleId ? `?sample_id=${encodeURIComponent(opts.sampleId)}` : '')))
       const token = getAuthToken()
       if (token) xhr.setRequestHeader('authorization', `Bearer ${token}`)
+      if (activeProfileId) xhr.setRequestHeader('x-profile-id', activeProfileId)
       const abort = () => xhr.abort()
       const cleanup = () => signal.removeEventListener('abort', abort)
       xhr.upload.onprogress = event => {
@@ -177,6 +210,33 @@ export const api = {
     knowledge_points?: string[]
   }) => request<ConfirmedSolution>('/solutions/confirm', { method: 'POST', body: JSON.stringify(payload) }),
   locate: (confirm_id: string) => request<LocateResult>('/locate', { method: 'POST', body: JSON.stringify({ confirm_id }) }),
+  /** 双路检索未达成一致时，学生从候选中确认原题 */
+  locateChoice: (confirm_id: string, source: string, question_id: string) =>
+    request<LocateResult>('/locate/choice', {
+      method: 'POST',
+      body: JSON.stringify({ confirm_id, source, question_id }),
+    }),
+
+  /** 学习档案 */
+  profilesList: (includeArchived = false) =>
+    request<ProfilesView>(`/profiles${includeArchived ? '?include_archived=1' : ''}`),
+  createProfile: (name: string) =>
+    request<{ profile: Profile }>('/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
+  updateProfile: (profile_id: string, patch: { name?: string; archived?: boolean }) =>
+    request<{ profile: Profile }>(`/profiles/${encodeURIComponent(profile_id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  archiveProfile: (profile_id: string) =>
+    request<{ ok: boolean; profile: Profile }>(`/profiles/${encodeURIComponent(profile_id)}`, {
+      method: 'DELETE',
+    }),
+  restoreProfile: (profile_id: string) =>
+    request<{ profile: Profile }>(`/profiles/${encodeURIComponent(profile_id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ archived: false }),
+    }),
+
   grade: (confirm_id: string) => completeTask('/grade', { confirm_id }),
   grading: (task_id: string) => request<GradeResult>(`/gradings/${encodeURIComponent(task_id)}`),
   /** 选择题/填空题：直接答案 + 解析（不返回步骤/骨架/推导） */
@@ -257,6 +317,7 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ steps, student_note }) },
     ),
   exportData: () => request<any>('/export'),
+  exportAll: () => request<any>('/export?all=1'),
 
   /* ------------------------------- PDF 归档 ------------------------------- */
 
@@ -283,7 +344,7 @@ export const api = {
     const response = await fetch(lessonUrl(`api/pdf/${encodeURIComponent(pdfId)}`), {
       cache: 'no-store',
       credentials: 'same-origin',
-      headers: authHeader(),
+      headers: { ...authHeader(), ...profileHeader() },
       signal,
     })
     signal.throwIfAborted()

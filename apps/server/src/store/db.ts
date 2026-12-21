@@ -27,6 +27,20 @@ export interface UserRec {
   /** 已同意的用户协议版本与时间（登录/注册时勾选） */
   consent_terms_version?: string | null
   consented_at?: string | null
+  /** 默认学习档案 id（旧账号惰性补建；默认档案 profile_id = owner_id = user_id） */
+  default_profile_id?: string
+}
+
+/** 学习档案（账号下隔离错题/复习/费曼/PDF/图片的独立数据域） */
+export interface LearnerProfileRec {
+  profile_id: string
+  account_id: string
+  owner_id: string
+  name: string
+  is_default: boolean
+  created_at: string
+  updated_at: string
+  archived_at: string | null
 }
 
 export interface ImageRec {
@@ -344,6 +358,8 @@ const tableKeys: Record<string, string[]> = {
   /* 主库 V0.7+ 新增表 */
   question_solutions: ['question_id'], user_questions: ['uq_id'], feynman_probe_pool: ['pool_id'],
   similar_recommendations: ['grade_task_id'], direct_answers: ['task_id', 'sub_id'],
+  /** V0.9.5：学习档案（按账号归属；owner_id 为数据域隔离键） */
+  profiles: ['profile_id'],
 }
 const tables = Object.keys(tableKeys)
 function rowKey(table: string, row: any): string {
@@ -461,6 +477,83 @@ class Repo {
   }
   findUserByEmail(email: string): UserRec | undefined { return this.data.users.find((u: UserRec) => (u.email ?? '').toLowerCase() === email.toLowerCase()) }
   findUserByEmailInsensitive(email: string): UserRec | undefined { return this.findUserByEmail(email) }
+
+  /* ------------------------------ 学习档案 ------------------------------ */
+
+  ensureDefaultProfile(account: { user_id: string; username?: string; email?: string; display_name?: string }): LearnerProfileRec {
+    const existing = this.findDefaultProfile(account.user_id)
+    if (existing) return existing
+    const now = nowIso()
+    const name = (String(account.display_name ?? '').trim() || String(account.username ?? '').trim() || String(account.email ?? '').trim() || '我的学习档案').slice(0, 20)
+    const rec: LearnerProfileRec = {
+      profile_id: account.user_id,
+      account_id: account.user_id,
+      owner_id: account.user_id,
+      name,
+      is_default: true,
+      created_at: now,
+      updated_at: now,
+      archived_at: null,
+    }
+    this.tx(() => {
+      this.data.profiles.push(rec)
+      const u = this.findUserById(account.user_id)
+      if (u) u.default_profile_id = rec.profile_id
+    })
+    return rec
+  }
+
+  findDefaultProfile(account_id: string): LearnerProfileRec | undefined {
+    const list: LearnerProfileRec[] = this.data.profiles
+    return (
+      list.find((p) => p.account_id === account_id && p.is_default && !p.archived_at) ??
+      list.find((p) => p.account_id === account_id && p.profile_id === account_id && !p.archived_at)
+    )
+  }
+
+  getProfile(profile_id: string): LearnerProfileRec | undefined {
+    return (this.data.profiles as LearnerProfileRec[]).find((p) => p.profile_id === profile_id)
+  }
+
+  listProfiles(account_id: string, includeArchived = false): LearnerProfileRec[] {
+    return (this.data.profiles as LearnerProfileRec[])
+      .filter((p) => p.account_id === account_id && (includeArchived || !p.archived_at))
+      .sort((a, b) => {
+        if (a.is_default !== b.is_default) return a.is_default ? -1 : 1
+        if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1
+        return a.profile_id < b.profile_id ? -1 : a.profile_id > b.profile_id ? 1 : 0
+      })
+  }
+
+  countActiveProfiles(account_id: string): number {
+    return this.listProfiles(account_id, false).length
+  }
+
+  insertProfile(rec: LearnerProfileRec) {
+    this.tx(() => {
+      this.data.profiles.push({ ...rec })
+    })
+  }
+
+  updateProfile(
+    profile_id: string,
+    patch: Partial<Pick<LearnerProfileRec, 'name' | 'archived_at' | 'updated_at' | 'is_default'>>,
+  ): LearnerProfileRec | undefined {
+    const cur = this.getProfile(profile_id)
+    if (!cur) return undefined
+    this.tx(() => {
+      Object.assign(cur, patch)
+    })
+    return cur
+  }
+
+  setDefaultProfileId(account_id: string, profile_id: string) {
+    const u = this.findUserById(account_id)
+    if (!u) return
+    this.tx(() => {
+      u.default_profile_id = profile_id
+    })
+  }
   findUserById(id: string): UserRec | undefined { return this.byId('users', 'user_id', id) }
   createUser(input: { email: string; display_name: string; password: string; user_id?: string }): UserRec {
     const salt = crypto.randomBytes(16).toString('hex')

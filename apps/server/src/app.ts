@@ -18,6 +18,8 @@ import similarRoutes from './routes/similar'
 import adminBankRoutes from './routes/admin-bank'
 import keysRoutes from './routes/keys'
 import v1Routes from './routes/v1'
+import locateRoutes from './routes/locate'
+import profileRoutes from './routes/profiles'
 
 /**
  * 只负责装配 Fastify 实例：中间件、错误映射、路由。
@@ -73,6 +75,8 @@ export async function buildApp(opts: { logger?: boolean | object; standalone?: b
   await app.register(pdfRoutes)
   await app.register(similarRoutes)
   await app.register(adminBankRoutes)
+  await app.register(locateRoutes)
+  await app.register(profileRoutes)
   await app.register(keysRoutes)
   await app.register(v1Routes)
   await app.ready()

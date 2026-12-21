@@ -2,11 +2,11 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.4-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.5-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.4**（同步主库 V0.9.4 公开站点走查修复：逐步判定防误判、模型公式 `$…$` 定界符清洗、带手写步骤的填空题走确认与逐步判分、次生错误归一、OCR 技术告警清理、内部文案清理、导出按钮/提示/文件类型一致；保留 rdfz 宿主接入与托管约束，题库沿用本仓基线）
+**当前版本：V0.9.5**（同步主库 V0.9.5 两项能力：双路检索互校「题库指纹 + 题干向量」与家长/学生多学习档案；补齐 V0.7.0 费曼被标错步靶点；保留 rdfz 宿主身份、课件运行时、数据存档与托管默认关闭出网等专属层）
 
 > 本版新增能力：多题识别、AI 步骤切分与逐步判分、知识标签、选择题/填空题直接解析、权威题源与同类题推荐（联网项在托管环境默认关闭）、公式降级与费曼页原题/复做拍照；详见 [CHANGELOG.md](CHANGELOG.md) 的 `[0.6.0]` 条目。
 
@@ -18,6 +18,16 @@
 > （见 [docs/identity-provider.md](docs/identity-provider.md)）。
 
 面向高中理科错题的 Web 应用。核心不是"给答案"，而是把一道错题拆成可追溯的步骤，定位**第一处偏离标准解的步骤**，再通过间隔复习与费曼式重讲验证是否真的掌握。
+
+## V0.9.5 同步说明（2026-12-21）
+
+- **同步来源**：主库 `john-BJ/-` `V0.9.5`（实施说明书两项能力）+ 扣子站同源改动；本仓只做逐块移植，保留 §0.1 的 rdfz 宿主/托管/存档层。
+- **P0 · V0.7.0 补同步**：`gateway/live.ts` 的 `liveFeynmanProbe` 接入 `wrong_steps` 靶点、`target_step`、`probe_kind='topic'` 分支与相关性硬规则（仍走 rdfz 的 `completeForRole('feynman_probe', …, { signal: reqSignal() })`，未改成 `postChat`）；`sync/main-v0.9.0` 已合入 `main`（`4bbdafb`）。
+- **双路检索互校**：新增 `gateway/embed.ts`、`locate/dual.ts`、`locate/dual-index.ts`、`routes/locate.ts`；`locate/service.ts` 由占位替换为 F 路（题库指纹）+ V 路（题干向量）互校，`needs_review` 候选 Top3 供学生裁定 `POST /api/locate/choice`；`/api/meta` 加 `features.dual_retrieval` 与 `dual_status`；`/api/ledger/:id` 返回 `locate.meta`；前端新增 `LocateChoiceCard`、`useFlow` 的 `locating` 阶段、`GradeView` 双路展示行。**rdfz 托管默认关闭向量路**：`isRdfzHosted`/`modelMode=platform` 时 `vector_state='disabled'`、不发任何出网嵌入请求、不启动索引预热，定位显式 `degraded_single`；`DATA_DIR` 只读写索引失败只降级。配置与阈值见 [docs/dual-retrieval.md](docs/dual-retrieval.md)。
+- **家长/学生多档案**：`store/db.ts` 加 `profiles` 表（保留 `asr_utterances` 等 rdfz 表）；新增 `profiles.ts`、`owner.ts`、`routes/profiles.ts`；业务路由迁移 `requireOwner(req?)`（`req` 可为空，宿主 AsyncLocalStorage）；`routes/export.ts` 默认导出当前档案、`?all=1` 导出全部档案（含 ASR 字段只按归属过滤）；模型/PDF 配额按账号累计，公共题池不按档案过滤；前端 `App.tsx` 在档案确定后按 `key={activeProfileId}` 渲染、顶栏 `ProfileSwitcher`/`ProfileManager`、`api.ts` 统一注入 `X-Profile-Id`（request/上传 XHR/PDF 下载）、`SettingsPanel` 区分账号与当前档案并支持两种导出。账号层/档案层口径见 [docs/identity-provider.md](docs/identity-provider.md)。
+- **影响范围**：旧 `db.json` 与旧定位快照零迁移（旧账号惰性生成默认档案 `owner_id === account_id`）；不带 `X-Profile-Id` 的旧接口行为不变；判题主逻辑、七类错因、强制确认、艾宾浩斯、题库只读、公共题池去标识化共享、`IdentityProvider` 契约均不变；不引入/恢复任何 OCR 模型方向，不给 `ModelRole` 加 embedding 角色，不让嵌入拖红 `live_ready`。
+- **验证**：`pnpm typecheck`、`pnpm build`、`pnpm check:secrets` 通过；`pnpm run test:unit`（含新增 `dual-retrieval.test.ts` 12 例）、`pnpm run test:dual` 21/21、`pnpm run test:profiles` 26/26、`pnpm run verify:rdfz` 16/16，以及 `test:pdf` 32/32、`test:bank:host` 12/12、`test:archive` 17/17、`test:api:gateway` 28/28、`test:identity*` / `test:local-auth` / `test:login:fallback` / `test:modes` 全通过；主库独立站回归脚本依赖 JWT/自建服务，宿主版前提不成立（详见 CHANGELOG）；页面标题与三处 `package.json` 版本为 `0.9.5`。
+- **线上**：课件需在 rdfz.ai 平台用 `pnpm build` 产物重新发布 `l_za7w8upytsyq`（AI 无法操作平台发布），发布后按《公开站点走查报告与修复任务清单-20261221》A 站 6 条复测。
 
 ## V0.9.4 同步说明（2026-12-21）
 
@@ -109,7 +119,7 @@
 | 身份 | 宿主注入 / 本地账号（`AUTH_MODE`） | `local+platform` 默认保留本地账号；`platform` 仅认宿主学生身份；数据按 `owner_id` 与数据作用域隔离 |
 | PWA | 应用外壳缓存 | Service Worker 只缓存静态外壳，`/api` 一律绕过 |
 
-**尚未实现**：⑭ 整卷批量导入、双路检索互校、家长/学生多档案、F1 跨端同步（协议依赖 `questions` 表与可吊销 refresh，见「已知限制」）。
+**尚未实现**：⑭ 整卷批量导入、F1 跨端同步（协议依赖 `questions` 表与可吊销 refresh，见「已知限制」）。
 
 ## 与独立站的能力对齐（P0–P3）
 
@@ -513,8 +523,9 @@ CI（GitHub Actions）在每次 push / PR 时执行 `pnpm install --frozen-lockf
 
 1. **OCR 精度**：DeepSeek-OCR 对上下标与 `lg/log` 易误读，且不返回 bbox；双通道互校会降级为"仅手写"。必须保留人工确认。详见 [OCR 替换验证](docs/ocr-replacement-verification.md)。
 2. **题库规模**：内置 8 道演示题，用于跑通闭环，不是完整题库。
-3. **单档案**：暂不支持家长/学生多档案切换。
-4. **未实现**：⑭ 整卷批量导入、双路检索互校、F1 跨端同步。
+3. **学习档案上限与隔离**：同一账号最多 5 个未归档档案（可归档后恢复）；默认档案不可归档；不同档案的错题、复习、费曼、PDF 与图片互相隔离；公共题池仍全站共享去标识化；配额（模型/PDF）按账号累计，不因切换档案重置。
+4. **托管向量通道**：rdfz.ai 托管环境（`RDFZ_APPLICATION_TOKEN` 存在）默认关闭向量路，`dual_status.vector_state='disabled'`，定位降级为文本相似度单路；需显式配置嵌入密钥且有直连能力才启用。
+5. **未实现**：⑭ 整卷批量导入、F1 跨端同步。
 4b. **PDF 依赖本机浏览器**：`PDF_RENDERER=chrome` 时需要 Chrome/Edge；找不到时降级为可打印 HTML（`status=html_only`），界面会明示。产物落在各学生数据作用域的 `<dataRoot>/pdf/` 下，归档不含追问原文与模型密钥。
 5. **F1 未落地的原因**：同步协议需要 `questions.row_version/updated_at` 作为下行变更源，而题库是代码常量；设备远程登出需要可吊销的 refresh，当前是无状态 JWT。两者都会改动认证与题库模型，超出本轮「不改主逻辑」的边界。
 6. **连拍只取一张**：F3 的页内取景可连拍并选一张继续，多页批量提交要等 ⑭ 落地；未选中的帧只留在内存，不落库。

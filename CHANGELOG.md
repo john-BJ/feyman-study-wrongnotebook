@@ -2,6 +2,44 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.5] - 2026-12-21
+
+基线 `0.9.4`（`4bbdafb`）。按《错题本三站同步核对-20261221》修改指令，完成 P0「补齐 V0.7.0 未同步项」与 P1「双路检索互校 + 家长/学生多档案」；三处 `package.json` 与页面标题统一为 `0.9.5`，与 `john-BJ/-`、`cuoti-feynman-coze` 同版标记。全程逐块移植，保留 rdfz 宿主身份、课件运行时、数据存档、`/v1`、`MODEL_MODE=platform` 托管默认等专属层。
+
+### P0 · V0.7.0 补同步（Q1-03）
+
+- `apps/server/src/gateway/live.ts` 的 `liveFeynmanProbe` 补 `wrong_steps` 靶点、`target_step`、`probe_kind='topic'` 分支与 `relevanceRule` 相关性硬规则；删除旧的写死 `PROBE_SYSTEM`；保留 rdfz 的 `completeForRole('feynman_probe', …, { signal: reqSignal() })` 调用方式，未改 `postChat`、未动其他 `live*` 函数、未引入任何 OCR 模型方向。
+- `sync/main-v0.9.0`（`8acd677`）已在 `main`；V0.7.0 的 `wrong_steps / normalizeNodes / 对照核对 / Tex 降级` 等行为不变。
+
+### 新增：双路检索互校（rdfz 托管适配）
+
+- `env.ts` 与 `.env.example` 新增 `DUAL_RETRIEVAL / EMBEDDING_* / VECTOR_* / DUAL_INDEX_FILE`（全部有默认值）；`isRdfzHosted || modelMode==='platform'` → `env.dual.hostedDisabled = true`，**默认关闭向量路**（`vector_state='disabled'`、不发任何出网嵌入请求、不启动索引预热）。
+- 新增 `gateway/embed.ts`（OpenAI 兼容 `/embeddings`，批 ≤64、超时 15s、重试 ≤2、日志脱敏）、`locate/dual.ts`（候选稳定排序、`F_PASS/V_PASS/agree`、判定矩阵）、`locate/dual-index.ts`（`env.dataDir/index/dual-retrieval.json`、Float32 base64 条目、摘要对账、单飞锁 + 30s 冷却、写盘失败只降级）、`routes/locate.ts`（`POST /api/locate/choice` 人工裁定）。
+- `locate/service.ts` 替换占位：精确命中不调用嵌入；非精确走两路互校，`dual_confirmed` 复用题库解、`needs_review` 候选 Top3 + 「双路检索未达成一致」notice、`miss`、向量不可用 `degraded_single`（`vector_score` 全 `null`）。`routes/meta.ts` 加 `features.dual_retrieval` 与 `dual_status`；`routes/ledger.ts` 追加 `locate.meta`；`types.ts` / `web/lib/types.ts` 新字段全部可选。
+- 前端新增 `LocateChoiceCard.tsx`；`useFlow.ts` 增加 `locating` 阶段与候选选择/跳过；`GradeView.tsx` 展示定位方式、双路徽标/中文原因/两路分数/决策标签与降级说明；`lib/api.ts` 增加 `locateChoice`。
+- 新增 `tests/unit/dual-retrieval.test.ts`（12 例）、`scripts/qa-dual-host.ts`（`pnpm run test:dual`，21 项：托管默认断言 + 判定矩阵 + 接口不 500）、`docs/dual-retrieval.md` 的 rdfz 托管差异段落。
+
+### 新增：家长/学生多档案（rdfz 宿主适配）
+
+- `store/db.ts` 新增 `LearnerProfileRec`、`profiles` 表（保留 `asr_utterances` 等 rdfz 表）与档案方法；新增 `profiles.ts`（名称 1–20 字、未归档不重名、上限 5、归档软删可恢复、默认不可归档）、`owner.ts`（`requireAccount(req?)` / `requireOwner(req?)`，`req` 可为空；`X-Profile-Id` 无 → 默认档案惰性补建，有 → 归属校验否则统一 404 `PROFILE_NOT_FOUND`）、`routes/profiles.ts`（GET/POST/PATCH/DELETE）。
+- `app.ts` 注册 `locateRoutes` / `profileRoutes`，`index.ts` 后台 `warmDualIndex()`（托管默认直接 disabled）；`routes/auth.ts` 的 `/api/auth/me` 追加 `profiles / default_profile_id`（无数据作用域时回退空值，不改变既有形状）；业务路由迁移 `requireOwner`，`models/keys/archive` 等账号/宿主能力保持账号级；`routes/flow.ts` 保留 `await startTask(...)` 并捕获 owner。
+- `routes/export.ts` 默认只导当前档案（带 `profile`），`?all=1` 导出账号全部档案（含已归档，rdfz ASR 字段只按归属过滤、不改结构）；模型/PDF 配额按 `account_id`；公共题池 `user_questions.owner_id` 写账号 id 且不按档案过滤；PDF 封面/内容指纹使用档案名。
+- 前端：`lib/api.ts` 注入 `X-Profile-Id`（`request()`、上传 XHR、PDF 下载）并提供 `profiles*` / `exportAll`；`App.tsx` 在档案确定后按 `key={activeProfileId}` 渲染业务页并挂 `ProfileSwitcher` / `ProfileManager`（进行中流程禁切、切换重置并跳 `/flow`）；`SettingsPanel.tsx` 区分「当前账号」与「当前学习档案」并支持「导出当前档案 / 全部档案」；`styles/app.css` 补齐档案/候选卡片样式。
+- 新增 `scripts/qa-profiles-host.ts`（`pnpm run test:profiles`，26 项：默认档案零迁移、CRUD/校验/上限、越权 404、归档恢复、导出、业务隔离）；`docs/identity-provider.md` 增「账号层与档案层（rdfz 适配）」。
+
+### 影响范围与兼容性
+
+- **零迁移**：旧 `db.json`（无 `profiles`）与旧定位快照（缺 `decision/channels`）正常打开；旧账号/不带 `X-Profile-Id` 的旧接口行为不变；宿主默认档案 owner = 宿主 student `user_id`。
+- **红线不动**：强制确认与三重校验、七类错因、判分主逻辑、`effective_verdict` 回写、艾宾浩斯调度、题库只读、公共题池去标识化共享、`IdentityProvider` 契约、`scripts/qa-identity.ts` 原样通过；不给 `ModelRole/ALL_ROLES` 加 embedding 角色、不拖红 `live_ready`；嵌入只发题干纯文本。
+- **托管差异**：只读文件系统写索引失败只降级；不新增必填 env；`apiKeysEnabled=false` 时不接受/保存密钥；`PlatformRoot.tsx`、`lib/identity.ts` 的宿主身份监听逻辑未改；未搬主库物理题库/法务页。
+- **线上发布**：需人工在 rdfz.ai 平台用 `pnpm build` 产物重新发布课件 `l_za7w8upytsyq` 并按走查报告 A 站 6 条复测；本仓完成到 `pnpm build && pnpm run verify:rdfz`。
+
+### 验证
+
+- `pnpm typecheck`、`pnpm build`、`pnpm check:secrets` 通过；`pnpm run test:dual` 21/21、`pnpm run test:profiles` 26/26、`pnpm run test:unit`（含新增 12 例）、`pnpm run verify:rdfz` 16/16 通过。
+- 既有宿主回归通过：`test:pdf` 32/32、`test:bank:host` 12/12、`test:archive` 17/17、`test:api:gateway` 28/28、`test:templates` 23/23、`test:symbols` 7/8（通过线 ≥6）、`test:similar`、`test:similar-online`、`test:identity` 6/6、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:modes` 5/5（platform_model 用例补 `withRepository` 数据域以匹配 V0.9.5 `requireOwner`）、`test:capture:copy` 28/28（清空直连模型密钥后；默认环境存在直连配置时「模型不可用降级模板」断言前提不成立，其余 27 条通过）。
+- 主库独立站脚本在 rdfz 宿主版前提不成立（V0.9.4 基线同样）：`test:wrong-steps` / `test:multi` / `test:fixes` / `test:review` / `test:full` / `test:e2e` / `test:users` / `test:errors` 依赖 JWT 登录或 `DATA_DIR` 自建服务（本仓 `index.ts` 走课件运行时、无自建登录），V0.7.0 行为由 `test:unit`（含 `answer-steps`）与宿主 QA 覆盖；`test:ui` 需浏览器与服务，本次未跑。
+
 ## [0.9.4] - 2026-12-21
 
 同步主库 `john-BJ/-` V0.9.4 的公开站点走查修复；版本号由 `0.6.0` 统一为 `0.9.4`。不改接口字段与数据结构，旧记录兼容。
