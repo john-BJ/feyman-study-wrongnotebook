@@ -196,8 +196,10 @@ export function LoginView({
                 本课件暂无独立的教师后台界面。学生请从学生链接进入并登录：{teacherView.studentEntryUrl || 'https://ai.rdfz.cn/lesson/<课件ID>'}
               </Banner>
               {teacherView.studentEntryUrl && (
-                <a className="btn btn-primary btn-lg btn-block" href={teacherView.studentEntryUrl} target="_top">
-                  打开学生端登录页面
+                // 平台外壳给教师结果页的 iframe 加了 sandbox（未含 allow-top-navigation），
+                // target="_top" 会被静默拦下；改用新标签页打开（sandbox 允许 allow-popups）。
+                <a className="btn btn-primary btn-lg btn-block" href={teacherView.studentEntryUrl} target="_blank" rel="noreferrer">
+                  在新标签页打开学生端登录
                 </a>
               )}
             </>
