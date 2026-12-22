@@ -78,3 +78,21 @@ export function requestPlatformLogin(): boolean {
     return false
   }
 }
+
+/**
+ * 是否运行在 rdfz.ai 的「教师结果页」上下文（挂载路径带 /_teacher/<classId>/ 或 /_teacher/_shared/）。
+ *
+ * 该上下文由平台按教师身份打开（context.teacher），宿主外壳不会监听学生登录请求
+ * （rdfz:lesson-identity），因此「使用 rdfz.ai 学生身份登录」在这里分发后不会有任何响应。
+ * 识别出该上下文后，登录页改为提示并给出学生入口（/lesson/<lessonId>），不再展示一个点了没反应的按钮。
+ */
+export function teacherViewInfo(): { isTeacherView: boolean; studentEntryUrl: string } {
+  try {
+    const { pathname, origin } = window.location
+    const isTeacherView = /\/_teacher(\/|$)/.test(pathname)
+    const lessonId = /\/lesson-app\/([^/]+)/.exec(pathname)?.[1] ?? ''
+    return { isTeacherView, studentEntryUrl: lessonId ? `${origin}/lesson/${lessonId}` : '' }
+  } catch {
+    return { isTeacherView: false, studentEntryUrl: '' }
+  }
+}

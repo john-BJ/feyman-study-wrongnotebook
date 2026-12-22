@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, setAuthToken, type AccountCheck, type PublicUser } from '../lib/api'
-import { platformLoginSupport, requestPlatformLogin } from '../lib/identity'
+import { platformLoginSupport, requestPlatformLogin, teacherViewInfo } from '../lib/identity'
 import { Banner, Spinner } from '../components/ui'
 
 type CheckState = 'idle' | 'checking' | 'available' | 'exists' | 'error'
@@ -150,6 +150,10 @@ export function LoginView({
     setPlatformBusy(true)
     setNotice(null)
     try {
+      if (teacherViewInfo().isTeacherView) {
+        setNotice('当前是 rdfz.ai 教师结果页，平台在此页面不提供学生身份登录。请打开学生链接进入学生端登录。')
+        return
+      }
       const support = await platformLoginSupport()
       if (support === 'not-embedded') {
         setNotice('未检测到 rdfz.ai 课件宿主页面。请从 rdfz.ai 的互动网页页面打开本应用后再使用平台身份登录。')
@@ -177,12 +181,27 @@ export function LoginView({
 
   const isFirstLogin = checkState === 'available'
   const isExisting = checkState === 'exists'
+  const teacherView = teacherViewInfo()
 
   return (
     <div className="auth-layout">
       <section className="panel auth-panel">
         <div className="eyebrow">错题本 · 费曼融合</div>
         {!localAuthEnabled ? (
+          teacherView.isTeacherView ? (
+            <>
+              <h2>教师查看页</h2>
+              <p className="hint">当前是 rdfz.ai 的「教师结果页」，平台在该页面不提供学生身份登录，所以这里没有学生登录弹窗。</p>
+              <Banner tone="info">
+                本课件暂无独立的教师后台界面。学生请从学生链接进入并登录：{teacherView.studentEntryUrl || 'https://ai.rdfz.cn/lesson/<课件ID>'}
+              </Banner>
+              {teacherView.studentEntryUrl && (
+                <a className="btn btn-primary btn-lg btn-block" href={teacherView.studentEntryUrl} target="_top">
+                  打开学生端登录页面
+                </a>
+              )}
+            </>
+          ) : (
           <>
             <h2>学生登录</h2>
             <p className="hint">请使用 rdfz.ai 学生身份进入，错题与复习记录会按当前学生自动隔离保存。</p>
@@ -198,6 +217,7 @@ export function LoginView({
               模型由 rdfz.ai 平台统一提供，无需配置 API Key；请先完成学生登录后再上传题目或测试连接。
             </Banner>
           </>
+          )
         ) : (
           <>
             <h2>账号登录</h2>
