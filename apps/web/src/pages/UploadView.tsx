@@ -14,7 +14,7 @@ import {
 const TIPS = [
   { title: '拍全题目和你的解答', desc: '题干、选项和你的每一步都留在画面里' },
   { title: '正对纸面，避开阴影', desc: '别让手或手机挡住公式，尽量避开反光' },
-  { title: '原图直传，不裁不压', desc: '上传完整原图并识别，避免裁剪或压缩漏掉题面条件' },
+  { title: '原图直传，下一步框选范围', desc: '上传完整原图（不裁剪、不压缩）；随后拖动方框圈出要识别的题目区域，框外内容不会送去识别' },
 ]
 
 export function UploadView({ flow }: { flow: FlowApi }) {
@@ -34,7 +34,7 @@ export function UploadView({ flow }: { flow: FlowApi }) {
         <div className="eyebrow">STEP 01 · 拍题录入</div>
         <h1>拍下这道错题，剩下的交给它</h1>
         <p className="hint">
-          选一张含题目和解答的照片 → 原图直传（不裁剪、不压缩） → 识别题干、公式与手写步骤 → 由你确认后进入批改。
+          选一张含题目和解答的照片 → 原图直传（不裁剪、不压缩） → <strong>框选确认题目范围</strong> → 大模型识别题干、公式与手写步骤 → 由你确认后进入批改。
         </p>
       </header>
 

@@ -43,7 +43,7 @@ npm run check:secrets
 # 需要真实模型与运行中的服务
 npm run test:e2e
 npm run test:v4
-npm run test:ocr
+npm run test:v098
 ```
 
 PR 描述里请附：改了什么、为什么改、如何验证、是否有已知缺口。涉及界面的改动请附 1440 与 375 两档截图。

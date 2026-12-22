@@ -75,8 +75,9 @@ export const env = {
   /** 本地/自托管数据根（向量索引等派生缓存默认落在这里；宿主请求数据用 currentDataRoot()） */
   dataDir: resolvedDataDir,
   llmTimeoutSec: envSec('LLM_TIMEOUT_SEC', 120),
-  // PaddleOCR-VL 单次请求常见 30–70s，超时过短会误判失败
+  // 仅 rdfz 专属 `/v1/ocr` 外部 API 使用（网页识别主流程 V0.9.8 起只用 vision 单通道，无 OCR 通道）
   ocrTimeoutSec: envSec('OCR_TIMEOUT_SEC', 150),
+  /** 视觉单次超时：网页题目识别唯一通道（V0.9.8 起单通道视觉大模型，无 OCR 模型/通道） */
   visionTimeoutSec: envSec('VISION_TIMEOUT_SEC', 150),
   /** 直连模型总开关：等价于 modelMode !== 'platform'（保留给旧代码引用） */
   directModels: modelMode !== 'platform',
@@ -106,6 +107,7 @@ export const env = {
   siliconflow: {
     baseUrl: envStr('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1'),
     keyAsr: envStr('SILICONFLOW_KEY_ASR'),
+    /** 以下 OCR 变量仅用于 rdfz 专属 `/v1/ocr` 外部 API 与模型网关 ocr 角色，不参与网页识别主流程 */
     keyOcr: envStr('SILICONFLOW_KEY_OCR'),
     keyDeepseek: envStr('SILICONFLOW_KEY_DEEPSEEK'),
     modelOcr: envStr('MODEL_OCR', 'PaddlePaddle/PaddleOCR-VL-1.5'),
@@ -119,7 +121,7 @@ export const env = {
     keyGlm: envStr('ZHIPU_KEY_GLM'),
     modelGlm: envStr('MODEL_GLM', 'glm-5.3-flash'),
   },
-  /** 手写识别视觉通道：zhipu（GLM，默认）| siliconflow（DeepSeek 多模态） */
+  /** 题目识别视觉通道（网页识别唯一通道）：zhipu（GLM，默认）| siliconflow（DeepSeek 多模态） */
   visionProvider: (envStr('VISION_PROVIDER', 'zhipu') === 'siliconflow' ? 'siliconflow' : 'zhipu') as 'zhipu' | 'siliconflow',
   feynmanTemplateVersion: process.env.FEYNMAN_TEMPLATE_VERSION?.trim() || 'feynman-tpl-2.0.0',
   pdfTemplateVersion: 'tpl-1.0.0',

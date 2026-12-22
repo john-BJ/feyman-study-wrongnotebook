@@ -36,15 +36,17 @@ const MIME = {
 const USER = { user_id: 'u_preview', email: 'preview@local', display_name: '张艺腾' }
 const LABELS = ['概念误用', '条件遗漏', '公式误用', '符号错误', '跳步', '计算失误', '审题偏差']
 const SAMPLES_META = [
-  ['s1', '指数函数比大小 · 公式抄错（双通道冲突）', '冲突 · 概念误用'],
+  ['s1', '指数函数比大小 · 公式抄错（低置信待核对）', '低置信 · 概念误用'],
   ['s2', '指数方程换元 · 涂改后漏解', '涂改 · 低置信 · 跳步'],
   ['s3', '指数函数定点 · 平移方向记反', '概念误用'],
-  ['s4', '指数型复合函数值域 · 漏掉 y>0', '切片冲突 · 条件遗漏'],
+  ['s4', '指数型复合函数值域 · 漏掉 y>0', '待核对 · 条件遗漏'],
   ['s5', '对数运算求值 · 全对样本', '全对'],
   ['s6', '对数定义域 · 解集取错区间', '符号错误'],
-  ['s7', '对数式表示 · 系数与指数混淆', '字符冲突 · 低置信 · 公式误用'],
+  ['s7', '对数式表示 · 系数与指数混淆', '低置信 · 公式误用'],
   ['s8', '对数比大小 · 扫描残缺（题库未命中）', '未检索到 · 审题偏差'],
 ]
+/** PREVIEW_LOGGED_OUT=1：模拟未登录态，用于检查登录页「使用说明」与平台学生登录入口 */
+const LOGGED_OUT = process.env.PREVIEW_LOGGED_OUT === '1'
 const CURRENT_IMAGE = { id: 'img_preview', file: 's3-exp-anchor.png', w: 1000, h: 920 }
 
 function readBody(req) {
@@ -63,33 +65,33 @@ function json(res, value, status = 200) {
 const recognition = {
   task_id: 'task_rec_preview',
   image_uri: `/api/images/${CURRENT_IMAGE.id}`,
+  region: { x: 0, y: 0, w: 1, h: 1, source: 'full' },
+  // V0.9.8 单通道识别：channel_ocr 仅为兼容旧结构由视觉大模型题干派生（formulas/layout 为空），diff 恒为空
   channel_ocr: {
-    stem: [{ id: 'b1', type: 'text', text: '函数 y=a^{x-1}+2（a>0，a≠1）的图象恒过定点 ____。', bbox: [60, 120, 880, 120], conf: 0.96 }],
-    formulas: [{ id: 'f1', latex: 'y=a^{x-1}+2', bbox: [170, 135, 260, 46], conf: 0.95 }],
-    layout: { regions: [{ kind: 'stem', bbox: [50, 110, 900, 130] }] },
+    stem: [{ id: 'b1', type: 'stem', text: '函数 y=a^{x-1}+2（a>0，a≠1）的图象恒过定点 ____。', bbox: [60, 120, 880, 120], conf: 0.8 }],
+    formulas: [],
+    layout: { regions: [] },
   },
   channel_vision: {
     steps: [
-      { idx: 1, text: '由 y=a^x 向左平移 1 个单位，再向上平移 2 个单位得到', latex: null, bbox: [70, 150, 880, 84], readable: true, conf: 0.71, status: 'conflict' },
+      { idx: 1, text: '由 y=a^x 向左平移 1 个单位，再向上平移 2 个单位得到', latex: null, bbox: [70, 150, 880, 84], readable: true, conf: 0.55, status: 'conflict' },
       { idx: 2, text: '令 x=0，得 y=a^{-1}+2', latex: 'y=a^{-1}+2', bbox: [70, 250, 620, 64], readable: true, conf: 0.94, status: 'verified' },
       { idx: 3, text: '所以定点为 (0,3)', latex: '(0,3)', bbox: [70, 360, 540, 62], readable: true, conf: 0.88, status: 'verified' },
-      { idx: 4, text: '故当 x=1 时 y=3，定点是 (1,3)', latex: '(1,3)', bbox: [70, 470, 560, 62], readable: true, conf: 0.57, status: 'verified' },
+      { idx: 4, text: '故当 x=1 时 y=3，定点是 (1,3)', latex: '(1,3)', bbox: [70, 470, 560, 62], readable: true, conf: 0.57, status: 'conflict' },
     ],
     removed_marks: [{ idx: 0, reason: 'draft', text: 'y=a^x 恒过 (0,1)', bbox: null }],
   },
-  diff: [
-    { level: 'slice', step: 1, ocr: '由 y=a^x 向右平移 1 个单位，再向上平移 2 个单位得到', vision: '由 y=a^x 向左平移 1 个单位，再向上平移 2 个单位得到', status: 'conflict' },
-  ],
+  diff: [],
   meta: {
     provider_mode: 'live',
-    ocr_conf_avg: 0.955,
-    vision_conf_avg: 0.775,
-    low_confidence: false,
-    warnings: ['第 1 步「向左 / 向右」两通道读数不一致，需要你裁定后再批改'],
-    model_trace: [
-      { role: 'ocr', model: 'platform-selected', ms: 980 },
-      { role: 'vision', model: 'platform-selected', ms: 1230 },
-    ],
+    ocr_conf_avg: 0,
+    vision_conf_avg: 0.735,
+    low_confidence: true,
+    warnings: ['存在置信度偏低的步骤，已标记为待核对'],
+    model_trace: [{ role: 'vision', model: 'platform-selected', ms: 1230 }],
+    ocr_fallback: null,
+    ocr_layout: 'none',
+    ocr_conf_source: 'none',
     oracle: null,
   },
 }
@@ -251,15 +253,21 @@ const server = http.createServer(async (req, res) => {
     try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {} } catch { body = {} }
 
     if (pathname === '/api/health') return json(res, { ok: true, storage: 'json', mode: 'preview' })
-    if (pathname === '/api/auth/me') return json(res, { user: USER })
+    if (pathname === '/api/auth/me') return json(res, { user: LOGGED_OUT ? null : USER, auth: LOGGED_OUT ? null : 'local' })
+    if (pathname === '/api/profiles') {
+      const profile = { profile_id: 'profile_preview', account_id: USER.user_id, owner_id: 'profile_preview', name: '默认档案', is_default: true, created_at: iso(0), updated_at: iso(0), archived_at: null }
+      return json(res, { items: [profile], default_profile_id: profile.profile_id, active_limit: 5 })
+    }
+    if (pathname === '/api/keys') return json(res, { keys: [] })
     if (pathname === '/api/meta') {
       return json(res, {
-        mode: { mode: 'live', provider: '宿主模型服务', models: { ocr: 'platform-selected', vision: 'platform-selected', reason: 'platform-selected', feynman: 'platform-selected', feynman_probe: 'platform-selected' } },
+        mode: { mode: 'live', provider: '宿主模型服务', models: { vision: 'platform-selected', reason: 'platform-selected', feynman: 'platform-selected', feynman_probe: 'platform-selected' } },
+        auth_mode: LOGGED_OUT ? 'platform' : 'local+platform',
         is_mock: false,
         error_labels: LABELS,
         samples: SAMPLES_META.map(([id, title, tag], i) => ({ sample_id: id, title, tag, image_url: `/samples/${['s1-exp-compare', 's2-exp-equation', 's3-exp-anchor', 's4-exp-range', 's5-log-eval', 's6-log-domain', 's7-log-express', 's8-log-compare'][i]}.png`, question_id: `M-${String(i + 1).padStart(3, '0')}` })),
         bank: { math_questions: 937, exponential: 420, logarithm: 517 },
-        features: { review_scheduling: true, feynman_followup: true, pdf_archive: true, similar_questions: false, asr: false },
+        features: { review_scheduling: true, feynman_followup: true, pdf_archive: true, similar_questions: false, asr: false, local_auth: !LOGGED_OUT, api_keys: !LOGGED_OUT, archive: !LOGGED_OUT },
       })
     }
     if (pathname === '/api/uploads' && method === 'POST') {
@@ -336,8 +344,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, {
         mode: 'live', live_ready: true, checked_at: new Date().toISOString(),
         providers: [
-          { role: 'ocr', label: '印刷体识别', model: 'platform-selected', configured: true, status: 'ok', latency_ms: 420 },
-          { role: 'vision', label: '手写识别', model: 'platform-selected', configured: true, status: 'ok', latency_ms: 530 },
+          { role: 'vision', label: '题目识别（视觉大模型）', model: 'platform-selected', configured: true, status: 'ok', latency_ms: 530 },
           { role: 'reason', label: '解题与核验', model: 'platform-selected', configured: true, status: 'ok', latency_ms: 610 },
           { role: 'feynman', label: '费曼评分', model: 'platform-selected', configured: true, status: 'ok', latency_ms: 480 },
         ],

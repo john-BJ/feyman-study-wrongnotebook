@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from 'react'
-import { api, ApiError, pollTask } from '../lib/api'
+import { api, ApiError, pollTask, withInstanceRetry } from '../lib/api'
 import { MAX_UPLOAD_BYTES, prepareRawImage, type PreparedImage } from '../lib/image'
 import type {
   BBox,
   ConfirmedSolution,
+  CropRect,
   DiffItem,
   DirectAnswerResult,
   EditLog,
@@ -18,6 +19,9 @@ import type {
   SubQuestion,
   TaskState,
 } from '../lib/types'
+
+/** 题目范围默认值：整张图（V0.9.6 题目范围确认） */
+export const FULL_RANGE: CropRect = { x: 0, y: 0, w: 1, h: 1 }
 
 export interface EditableStep {
   key: string
@@ -38,7 +42,7 @@ export interface EditableStep {
   expanded: boolean
 }
 
-export type Phase = 'boot' | 'upload' | 'recognizing' | 'multi' | 'confirming' | 'locating' | 'grading' | 'graded' | 'reviewed'
+export type Phase = 'boot' | 'upload' | 'ranging' | 'recognizing' | 'multi' | 'confirming' | 'locating' | 'grading' | 'graded' | 'reviewed'
 
 export interface DirectAnswerEntry {
   loading?: boolean
@@ -140,6 +144,7 @@ const EMPTY: FlowState = {
   uploadPct: 0,
   uploading: false,
   uploadMeta: null,
+  range: null,
   recognition: null,
   steps: [],
   removedMarks: [],
@@ -174,6 +179,8 @@ export interface FlowState {
   uploadPct: number
   uploading: boolean
   uploadMeta: UploadMeta | null
+  /** 题目范围确认（V0.9.6）：确认后的框选区域（0–1 归一化）；未确认时为 null */
+  range: CropRect | null
   recognition: RecognizeResult | null
   steps: EditableStep[]
   removedMarks: RemovedMark[]
@@ -303,13 +310,20 @@ export function useFlow() {
     [patch],
   )
 
-  /** 识别任务：识别等待页统一展示上传/识别阶段；失败保留 prepared/uploadMeta 供恢复卡重试 */
+  /** 识别任务：识别等待页统一展示上传/识别阶段；失败保留 prepared/uploadMeta 供恢复卡重试。region=确认后的题目范围（不传=整图） */
   const runRecognize = useCallback(
-    async (meta: UploadMeta, isExam: boolean, seq: number) => {
+    async (meta: UploadMeta, isExam: boolean, seq: number, region?: CropRect) => {
       const alive = () => runSeqRef.current === seq
-      patch({ phase: 'recognizing', uploading: false, task: null, error: null, stageText: '正在识别题干与公式' })
+      patch({
+        phase: 'recognizing',
+        uploading: false,
+        task: null,
+        error: null,
+        range: region ?? null,
+        stageText: '正在识别题目与手写步骤',
+      })
       try {
-        const { task_id } = await api.recognize(meta.image_id, isExam)
+        const { task_id } = await api.recognize(meta.image_id, isExam, region)
         if (!alive()) return
         const done = await pollTask(task_id, (t) => {
           if (alive()) setState((s) => ({ ...s, task: t, stageText: t.stage }))
@@ -327,7 +341,7 @@ export function useFlow() {
           })
           return
         }
-        const rec = await api.recognition(task_id)
+        const rec = await withInstanceRetry(() => api.recognition(task_id))
         if (!alive()) return
         // 多题切分：以服务端 questions[] 为准；旧记录/旧 mock 无 questions 时包装为单题
         const ocrStem = rec.channel_ocr.stem.map((b) => b.text).join('')
@@ -399,8 +413,9 @@ export function useFlow() {
   )
 
   /**
-   * 统一流水线（选图即上传原图并识别）：
-   * 点样本 / 选图 → 进度页连续完成 上传原图→识别→进入确认页，不做任何裁剪或压缩。
+   * 统一流水线（V0.9.6）：
+   * 点样本 → 上传原图 → 直接识别；
+   * 选图/拍照 → 上传原图（不裁剪、不压缩）→ 停在「题目范围确认」页 → 用户确认框选范围后才开始识别。
    */
   const runPipeline = useCallback(
     async (prepared: PreparedImage, opts: { sampleId: string | null; isExam: boolean }) => {
@@ -419,6 +434,7 @@ export function useFlow() {
         uploading: true,
         uploadPct: 0,
         uploadMeta: null,
+        range: null,
         task: null,
         error: null,
         stageText: '正在上传原图',
@@ -440,8 +456,25 @@ export function useFlow() {
           meta.image_src = ''
         }
         if (!alive()) return
-        patch({ uploadMeta: meta, uploading: false, uploadPct: 100, sampleId, isExam, stageText: '照片已上传，正在等待服务端识别' })
-        await runRecognize(meta, isExam, seq)
+        if (sampleId) {
+          // 样本图本身已是裁好的单题原图：视为「整张图范围已确认」，直接开始识别（保持一键试看）
+          patch({ uploadMeta: meta, uploading: false, uploadPct: 100, sampleId, isExam, stageText: '照片已上传，正在等待服务端识别' })
+          await runRecognize(meta, isExam, seq)
+          return
+        }
+        // 题目范围确认（V0.9.8 同步自扣子库 V0.9.6）：上传原图后先展示照片，等用户查看/调整/确认框选范围后再识别
+        patch({
+          phase: 'ranging',
+          uploadMeta: meta,
+          uploading: false,
+          uploadPct: 100,
+          sampleId,
+          isExam,
+          range: FULL_RANGE,
+          task: null,
+          error: null,
+          stageText: '',
+        })
       } catch (e) {
         if (!alive()) return
         failToRecovery('图片上传失败', e, '照片已保留，点「重新上传并识别」即可重试，无需重拍')
@@ -450,19 +483,30 @@ export function useFlow() {
     [failToRecovery, patch, runRecognize],
   )
 
-  /** 恢复卡一键重试：已上传则只「重新识别」，否则「重新上传并识别」 */
+  /** 题目范围确认：用户确认框选区域后开始识别（region 缺省=整图） */
+  const confirmRange = useCallback(
+    async (rect: CropRect) => {
+      if (!state.uploadMeta) return
+      const seq = ++runSeqRef.current
+      patch({ range: rect, error: null })
+      await runRecognize(state.uploadMeta, state.isExam, seq, rect)
+    },
+    [patch, runRecognize, state.isExam, state.uploadMeta],
+  )
+
+  /** 恢复卡一键重试：已上传则只「重新识别」（沿用已确认的题目范围），否则「重新上传并识别」 */
   const retryPipeline = useCallback(async () => {
     if (!state.prepared) return
     if (state.uploadMeta) {
       const seq = ++runSeqRef.current
-      await runRecognize(state.uploadMeta, state.isExam, seq)
+      await runRecognize(state.uploadMeta, state.isExam, seq, state.range ?? undefined)
       return
     }
     await runPipeline(state.prepared, {
       sampleId: state.sampleId,
       isExam: state.isExam,
     })
-  }, [runPipeline, runRecognize, state.isExam, state.prepared, state.sampleId, state.uploadMeta])
+  }, [runPipeline, runRecognize, state.isExam, state.prepared, state.range, state.sampleId, state.uploadMeta])
 
   /** 选图即上传原图并识别：不裁剪、不旋转、不压缩，保留完整题面 */
   const pickFile = useCallback(
@@ -737,7 +781,8 @@ export function useFlow() {
       const alive = () => runSeqRef.current === seq
       patch({ phase: 'grading', stageText: '生成批改报告', error: null })
       try {
-        const { task_id } = await api.grade(confirm.confirm_id)
+        // 多实例下 /api/grade 可能偶发落到没有该确认的实例（409 CONFIRM_REQUIRED）：重试几次
+        const { task_id } = await withInstanceRetry(() => api.grade(confirm.confirm_id), { codes: ['CONFIRM_REQUIRED'] })
         if (!alive()) return
         const done = await pollTask(task_id, (t) => {
           if (alive()) setState((s) => ({ ...s, task: t, stageText: t.stage }))
@@ -754,7 +799,7 @@ export function useFlow() {
           })
           return
         }
-        const grade = await api.grading(task_id)
+        const grade = await withInstanceRetry(() => api.grading(task_id))
         if (!alive()) return
         const doneSubIds = state.activeSubId
           ? Array.from(new Set([...state.doneSubIds, state.activeSubId]))
@@ -808,17 +853,18 @@ export function useFlow() {
       }
       patch({ phase: 'grading', stageText: '正在提交确认结果', error: null, grade: null, locate: null })
       try {
-        const confirm = await api.confirm(payload)
+        const confirm = await withInstanceRetry(() => api.confirm(payload))
         if (!alive()) return
         if (state.redoOf) {
+          const redoOf = state.redoOf
           patch({ confirm, stageText: '按节点判题' })
-          const reviewResult = await api.reviewSubmit(state.redoOf, confirm.confirm_id)
+          const reviewResult = await withInstanceRetry(() => api.reviewSubmit(redoOf, confirm.confirm_id))
           if (!alive()) return
           patch({ phase: 'reviewed', reviewResult })
           return
         }
         patch({ confirm, stageText: '题库检索中' })
-        const locate = await api.locate(confirm.confirm_id)
+        const locate = await withInstanceRetry(() => api.locate(confirm.confirm_id))
         if (!alive()) return
         // 双路检索未达成一致：暂停自动批改，进入「定位候选确认」，由学生确认原题或按模型解批改
         const dual = locate.meta?.dual_retrieval
@@ -849,7 +895,7 @@ export function useFlow() {
       const alive = () => runSeqRef.current === seq
       patch({ error: null, stageText: '正在确认原题' })
       try {
-        const locate = await api.locateChoice(confirm.confirm_id, source, questionId)
+        const locate = await withInstanceRetry(() => api.locateChoice(confirm.confirm_id, source, questionId))
         if (!alive()) return
         patch({ locate })
         await finishGrade(confirm, seq)
@@ -909,7 +955,7 @@ export function useFlow() {
         directAnswers: { ...s.directAnswers, [subId]: { loading: true } },
       }))
       try {
-        const data = await api.directAnswer(taskId, subId)
+        const data = await withInstanceRetry(() => api.directAnswer(taskId, subId))
         directDone.current.add(key)
         setState((s) => ({
           ...s,
@@ -989,8 +1035,7 @@ export function useFlow() {
     preparedRef.current = null
     setState((s) => ({ ...EMPTY, meta: s.meta, phase: 'upload', redoOf: gradeTaskId }))
     // 复做/复习进入时：若上一轮存在 wrong_steps，保留 AI 步骤与红底标记作为对照提示
-    void api
-      .record(gradeTaskId)
+    void withInstanceRetry(() => api.record(gradeTaskId))
       .then((rec: any) => {
         const ws: number[] = Array.isArray(rec?.wrong_steps)
           ? rec.wrong_steps.filter((n: unknown) => typeof n === 'number' && Number.isInteger(n))
@@ -1020,7 +1065,10 @@ export function useFlow() {
     runSeqRef.current += 1
     patch({ phase: 'grading', stageText: '正在加载批改结果', error: null })
     try {
-      const [rec, detail] = await Promise.all([api.record(taskId), api.ledgerDetail(taskId)])
+      const [rec, detail] = await Promise.all([
+        withInstanceRetry(() => api.record(taskId)),
+        withInstanceRetry(() => api.ledgerDetail(taskId)),
+      ])
       setState((s) => ({
         ...EMPTY,
         meta: s.meta,
@@ -1115,6 +1163,7 @@ export function useFlow() {
     pickSample,
     setExamFlag,
     retryPipeline,
+    confirmRange,
     updateText,
     updateLatex,
     moveStep,

@@ -311,9 +311,9 @@ export function LoginView({
       <aside className="auth-side">
         <h2>一道错题，四步走完</h2>
         <ol className="auth-steps">
-          <li><b>① 拍照上传</b><span>图片校正、降采样和安全归档</span></li>
-          <li><b>② 双通道识别</b><span>识别题干、公式与手写步骤</span></li>
-          <li><b>②b 回显确认</b><span>逐条核对并裁定冲突</span></li>
+          <li><b>① 拍照上传与范围确认</b><span>原图直传（不裁剪、不压缩），在「题目范围确认」页拖动方框圈出要识别的题目区域，确认后才开始识别</span></li>
+          <li><b>② 大模型识别</b><span>由视觉大模型一次识别题干、选项、公式与手写步骤（是否有手写也由模型判断），等待页展示阶段进度与用时</span></li>
+          <li><b>②b 回显确认</b><span>左图右文逐条核对，待核对步骤须确认，确认后才生效</span></li>
           <li><b>③④ 定位与批改</b><span>题库优先，未命中时明确标注模型解答</span></li>
         </ol>
       </aside>

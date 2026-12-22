@@ -111,7 +111,7 @@ async function runChild() {
     const { asrConfigured, targetsForRole } = await import('../apps/server/src/model-providers')
     check('env.modelMode=platform', env.modelMode === 'platform', env.modelMode)
     const gm = gatewayMode()
-    check('gatewayMode.models.ocr=platform-selected 且 provider 为宿主模型服务', gm.models.ocr === 'platform-selected' && gm.provider === '宿主模型服务', JSON.stringify(gm))
+    check('V0.9.8：gatewayMode.models 不再含 ocr（网页识别单通道），vision=platform-selected', !('ocr' in gm.models) && gm.models.vision === 'platform-selected' && gm.provider === '宿主模型服务', JSON.stringify(gm))
     check('asrConfigured=false 且无直连目标', asrConfigured() === false && targetsForRole('ocr').length === 0 && targetsForRole('asr').length === 0)
     const { buildApp } = await import('../apps/server/src/app')
     const { lessonRequests } = await import('../apps/server/src/host')

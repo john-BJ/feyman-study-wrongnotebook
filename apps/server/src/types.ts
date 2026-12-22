@@ -50,11 +50,27 @@ export interface OcrFormula {
   conf: number
 }
 
-/** §9.1 印刷体通道输出（含适配层标记） */
+/** 用户确认的题目识别范围（0–1 归一化，相对按 EXIF 摆正后的整图；V0.9.8 同步自扣子库 V0.9.6） */
+export interface RecognitionRegion {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** user=用户框选范围；full=整图（未传 region 或覆盖 ≥98%） */
+  source: 'user' | 'full'
+}
+
+/**
+ * §9.1 印刷体通道输出（兼容保留）。
+ * V0.9.8 起网页识别主流程已移除 OCR 模型/OCR 通道，不再有模型产出该结构；
+ * `RecognizeResult.channel_ocr` 为新记录保留了字段并由视觉大模型结果派生（stem 仅含题干文本，formulas/layout 为空），
+ * 旧记录（V0.9.7 及更早）里的真实 OCR 输出仍按原样读取。
+ * rdfz 专属的 `/v1/ocr` 外部 API 与模型网关 `ocr` 角色仍独立保留（不走网页识别主流程）。
+ */
 export interface OcrOutput {
-  /** 非空表示 OCR 主通道不可用、走了视觉兜底 */
+  /** 非空表示曾走视觉兜底（历史字段，新记录恒为 null） */
   fallback?: string
-  /** 版面坐标来源：model 模型返回 / none 模型未返回（bbox 置零，不做估算） */
+  /** 版面坐标来源：model 模型返回 / none 未返回（bbox 置零，不做估算） */
   layout_source?: 'model' | 'none'
   /** 置信度来源：model 模型返回 / none 未返回（conf 为中性占位） */
   conf_source?: 'model' | 'none'
@@ -70,7 +86,7 @@ export interface VisionStep {
   bbox: BBox | null
   readable: boolean
   conf: number
-  /** verified 双通道一致 / conflict 存在冲突 / unreadable 无法辨认 */
+  /** verified 已核验 / conflict 低置信或曾存在冲突（待核对） / unreadable 无法辨认 */
   status: 'verified' | 'conflict' | 'unreadable'
 }
 
@@ -141,6 +157,12 @@ export interface RecognizeResult {
   image_uri: string
   /** 多题识别结果：单题也填充长度 1；旧记录/旧 mock 可能缺省 */
   questions?: SubQuestion[]
+  /** 题目识别范围（V0.9.8 新增，可选；旧记录无此字段） */
+  region?: RecognitionRegion
+  /**
+   * 兼容字段：V0.9.7 及更早为印刷体通道（OCR 模型）输出；
+   * V0.9.8 起网页识别改为单通道视觉大模型，新记录由视觉大模型结果派生（stem=题干文本块，formulas/layout 为空）。
+   */
   channel_ocr: {
     stem: OcrBlock[]
     formulas: OcrFormula[]
@@ -152,10 +174,12 @@ export interface RecognizeResult {
     /** 学生逻辑步：由 steps 按书写逻辑合并而来（需求②；未分步时为空数组） */
     logical_steps?: LogicalStep[]
   }
+  /** 两路读数差异：V0.9.8 起单通道识别恒为空数组；旧记录保留历史 diff */
   diff: DiffItem[]
   /** 追加字段（不删不改 §9 语义） */
   meta: {
     provider_mode: 'mock' | 'live'
+    /** 历史字段：V0.9.8 起恒为 0 */
     ocr_conf_avg: number
     vision_conf_avg: number
     low_confidence: boolean
@@ -171,11 +195,11 @@ export interface RecognizeResult {
       step: number | null
       verdict: 'correct' | 'partial' | 'wrong' | 'missing'
     }[] | null
-    /** 非空表示印刷体主通道不可用，已用视觉模型兜底 */
+    /** 历史字段：V0.9.8 起恒为 null（网页识别无 OCR 通道） */
     ocr_fallback?: string | null
-    /** 版面坐标来源：model 模型返回 / none 模型未返回（bbox 置零，不做估算） */
+    /** 历史字段：V0.9.8 起恒为 'none' */
     ocr_layout?: 'model' | 'none'
-    /** 置信度来源：model 模型返回 / none 未返回（conf 为中性占位，不代表真实置信度） */
+    /** 历史字段：V0.9.8 起恒为 'none' */
     ocr_conf_source?: 'model' | 'none'
   }
 }

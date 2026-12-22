@@ -1,5 +1,7 @@
 # OCR 模型替换验证报告
 
+> **V0.9.8 更新**：网页题目识别主流程已移除 OCR 通道与 OCR 模型（改为单个视觉大模型单通道，并新增「题目范围确认」）；`scripts/verify-ocr.ts` 与 `test:ocr` 已删除，rdfz 专属 `/v1/ocr` 外部 API 仍可选保留。本文仅作历史验证记录。
+
 - 替换：`PaddlePaddle/PaddleOCR-VL-1.5` → `deepseek-ai/DeepSeek-OCR`（硅基流动，同一把 OCR Key）
 - 环境：Windows / Node 22 / `PROVIDER_MODE=live`，服务 8790，2026-11-29 00:57–01:02
 - 样本：内置 8 条标注样本（题干真值取自 `bank/samples.ts` 的 stem 块）

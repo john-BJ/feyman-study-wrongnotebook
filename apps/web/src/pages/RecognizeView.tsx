@@ -2,19 +2,24 @@ import { useEffect, useState } from 'react'
 import type { FlowApi } from '../store/useFlow'
 import { CheckIcon } from '../components/Icons'
 import { Spinner } from '../components/ui'
+import { stageStatuses } from '../lib/recognize-stages'
 
-/** 识别阶段（与后端 stage 文案并行；仅作节奏展示，不影响业务判定） */
+/**
+ * 识别阶段（与后端 stage 文案并行；仅作节奏展示，不影响业务判定）。
+ * V0.9.6：识别只调用一个视觉大模型（不再有 OCR 通道/双通道互校）。
+ * V0.9.7：at 是「进入该阶段」的进度门槛（后端 setStage 时写入），
+ *         阶段是否完成由 recognize-stages.ts 的 stageStatuses 按「下一阶段门槛」推导，
+ *         修正进度刚到 18% 就把「大模型识别」打勾、提前把「按学生逻辑分步」标成进行中的错位。
+ */
 const STAGES = [
-  { label: '印刷体与手写同时识别', at: 18, note: '两条通道并行起跑，互不等待' },
-  { label: '手写识别与全量转写', at: 45, note: '先转写学生全部书写，不预先合并步骤' },
-  { label: '官方解答检索（后台）', at: 62, note: '权威题库按优先级：学科网 / 菁优网 / 组卷网等' },
-  { label: '按学生逻辑分步', at: 78, note: '按书写逻辑合并为若干步' },
-  { label: '双通道互校', at: 86, note: '逐字符 / 逐公式 / 逐切片比对' },
-  { label: '整理确认页', at: 96, note: '标注待核对项与冲突' },
+  { label: '大模型识别题目与手写步骤', at: 18, note: '单个视觉大模型统一判定：题目数量与切分、题干/选项/公式、手写步骤与涂改' },
+  { label: '按学生逻辑分步', at: 72, note: '按书写逻辑合并为若干步' },
+  { label: '官方解答检索（后台）', at: 82, note: '权威题库按优先级：学科网 / 菁优网 / 组卷网等' },
+  { label: '整理确认页', at: 95, note: '标注低置信/不可辨认的待核对项' },
 ]
 
 const TIPS = [
-  '拍题时把题干和你的解答都拍全，原图会完整上传参与识别。',
+  '框选的题目范围已提交识别；框外的其他题目和草稿不会送去识别。',
   '公式里的上标、下标和负号最容易认错，下一步可以逐条改。',
   '没有手写步骤的选择题/填空题会直接给出答案与解析；写了步骤的仍会逐步判分。',
   '识别通常需要十几秒，页面会自动进入下一步，无需重复点击。',
@@ -40,6 +45,7 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
   const task = state.task
   const succeeded = task?.status === 'succeeded'
   const taskProgress = task?.progress ?? 0
+  const statuses = stageStatuses(STAGES, { uploaded, progress: taskProgress, succeeded })
 
   let percent: number
   if (!uploaded) percent = Math.max(2, Math.min(24, Math.round((state.uploadPct || 0) * 0.24)))
@@ -67,8 +73,8 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
             <i className="line w56" />
             <i className="line w74" />
           </div>
-          <span className="scan-badge b1">印刷体 · 题目</span>
-          <span className="scan-badge b2">手写 · 步骤</span>
+          <span className="scan-badge b1">大模型识别</span>
+          <span className="scan-badge b2">题目 + 手写步骤</span>
         </div>
 
         <div className="recognize-info">
@@ -107,12 +113,12 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
               <span className="hint">完整上传所见照片，不裁剪、不压缩</span>
             </div>
             {STAGES.map((s, i) => {
-              const prevAt = i > 0 ? STAGES[i - 1].at : 0
-              const done = uploaded && (succeeded ? i < STAGES.length - 1 : taskProgress >= s.at)
-              const active =
-                uploaded && !done && (succeeded ? i === STAGES.length - 1 : !task || taskProgress >= prevAt)
+              // V0.9.7：done/active 由 stageStatuses 统一推导（阶段完成 = 进度跨过下一阶段门槛），不再提前打勾/提前高亮下一步
+              const status = statuses[i]
+              const done = status === 'done'
+              const active = status === 'active'
               return (
-                <div key={s.label} className={`stage-item${done ? ' done' : active ? ' active' : ''}`}>
+                <div key={s.label} className={`stage-item${done ? ' done' : active ? ' active' : ''}`} data-status={status}>
                   <span className="tick">{done ? <CheckIcon size={15} /> : active ? <Spinner /> : ''}</span>
                   <span style={{ flex: 1 }}>{s.label}</span>
                   <span className="hint">{s.note}</span>

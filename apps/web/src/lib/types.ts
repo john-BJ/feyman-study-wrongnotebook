@@ -120,13 +120,30 @@ export interface DirectAnswerResult {
   created_at: string
 }
 
+/** 题目范围（V0.9.8 同步自扣子库 V0.9.6）：归一化坐标 0–1，相对按 EXIF 摆正后的整图 */
+export interface CropRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface RecognitionRegion extends CropRect {
+  /** user=用户框选范围；full=整图 */
+  source: 'user' | 'full'
+}
+
 export interface RecognizeResult {
   task_id: string
   image_uri: string
   /** 多题识别结果：单题也填充长度 1；旧记录可能缺省 */
   questions?: SubQuestion[]
+  /** 题目识别范围（V0.9.8 新增；旧记录无此字段） */
+  region?: RecognitionRegion
+  /** 兼容字段：V0.9.8 起由视觉大模型结果派生（仅题干文本块），旧记录为 OCR 通道输出 */
   channel_ocr: { stem: OcrBlock[]; formulas: OcrFormula[]; layout: { regions: { kind: string; bbox: BBox }[] } }
   channel_vision: { steps: VisionStep[]; removed_marks: RemovedMark[]; logical_steps?: LogicalStep[] }
+  /** V0.9.8 起网页识别单通道恒为空数组；旧记录保留历史 diff */
   diff: DiffItem[]
   meta: {
     provider_mode: 'mock' | 'live'

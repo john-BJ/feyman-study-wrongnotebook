@@ -128,7 +128,7 @@ export function ImageStage({ src, width, height, boxes, activeKey, onSelect }: P
         </span>
         <span>
           <i style={{ background: '#fff', border: '1px dashed #B4761E' }} />
-          双通道冲突
+          待核对步骤（低置信/不可辨认）
         </span>
         <span>
           <i style={{ background: 'rgba(58,86,117,.05)', border: '1px solid rgba(58,86,117,.55)' }} />

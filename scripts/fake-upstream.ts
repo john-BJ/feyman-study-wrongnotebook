@@ -4,8 +4,8 @@
  *
  * 启动：npx tsx scripts/fake-upstream.ts
  * 端口：8899
- *   /v1/chat/completions                     ← 硅基流动（OCR / 推理）
- *   /api/paas/v4/chat/completions            ← 智谱（手写视觉）
+ *   /v1/chat/completions                     ← 硅基流动（/v1/ocr 外部 API / 推理）
+ *   /api/paas/v4/chat/completions            ← 智谱（网页题目识别 vision 单通道）
  *   /_stats                                  ← 调用计数，用于断言重试
  */
 import http from 'node:http'
@@ -32,7 +32,39 @@ const OCR_JSON = JSON.stringify({
   layout: { regions: [{ kind: 'stem', bbox: [60, 120, 860, 80] }] },
 })
 
+// V0.9.8：网页识别为视觉大模型单通道（同步扣子库 V0.9.6）——题干 stem_text / 切题 questions 与步骤一起由 vision 返回；
+// 注：OCR_JSON 分支仅保留给 rdfz 专属 `/v1/ocr` 外部 API（模型网关 ocr 角色），网页识别不再调用。
 const VISION_JSON = JSON.stringify({
+  stem_text: '已知 a=2^{0.3}，b=2^{0.5}，比较 a 与 b 的大小。',
+  questions: [
+    {
+      idx: 1,
+      bbox: [60, 120, 860, 400],
+      stem_text: '已知 a=2^{0.3}，b=2^{0.5}，比较 a 与 b 的大小。',
+      question_type: 'solution',
+      steps: [
+        {
+          idx: 1,
+          text: '因为 0.3<0.5，所以 2^{0.3}<2^{0.5}',
+          latex: '2^{0.3}<2^{0.5}',
+          bbox: [80, 300, 780, 64],
+          readable: true,
+          conf: 0.88,
+          status: 'verified',
+        },
+        {
+          idx: 2,
+          text: '所以 a<b',
+          latex: 'a<b',
+          bbox: [80, 420, 500, 60],
+          readable: true,
+          conf: 0.9,
+          status: 'verified',
+        },
+      ],
+      removed_marks: [],
+    },
+  ],
   steps: [
     {
       idx: 1,
@@ -122,6 +154,7 @@ const server = http.createServer((req, res) => {
       return reply(res, 200, chat(VISION_JSON))
     }
 
+    // 仅 rdfz 专属 `/v1/ocr` 外部 API（网页识别主流程已不走 OCR 角色）
     if (model.toLowerCase().includes('ocr')) {
       ocrCalls++
       return reply(res, 200, chat(OCR_JSON))

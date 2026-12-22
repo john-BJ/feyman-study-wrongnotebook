@@ -37,13 +37,15 @@ apps/server/src/store/db.ts 的 withRepository 为每个请求创建独立快照
 
 ## 平台模型及能力范围
 
-真实调用入口是 gateway/live.ts，经 apps/server/src/host.ts 的 platformCompletion(messages, maxTokens, timeoutMs) 使用当前有效请求的 runtimeServices.chatCompletion，读取结果 content。保留 OCR、手写识别、解题、复习判定与费曼提示词及解析。模型由平台选择，无需配置 API Key，不指定供应商模型名与 temperature。图像结构为 {type:'image',image:{data,mimeType}}。匿名请求无模型权限，不能借用已结束请求的 runtimeServices。
+真实调用入口是 gateway/live.ts，经 apps/server/src/host.ts 的 platformCompletion(messages, maxTokens, timeoutMs) 使用当前有效请求的 runtimeServices.chatCompletion，读取结果 content。网页题目识别自 V0.9.8 起为单个视觉大模型单通道（`call('vision')`，一次完成题目切分、题干/选项/公式与手写步骤，**不再调用 OCR 模型/OCR 通道**；`/api/recognize` 可选 `region` 为归一化框选范围，服务端裁剪识别副本送模型、原图不改）；解题、复习判定与费曼提示词及解析保持原样。rdfz 专属 `/v1/ocr` 外部 API 仍按模型网关 `ocr` 角色独立提供（托管下 API Key 关闭），不参与课件网页识别主流程。模型由平台选择，无需配置 API Key，不指定供应商模型名与 temperature。图像结构为 {type:'image',image:{data,mimeType}}。匿名请求无模型权限，不能借用已结束请求的 runtimeServices。
 
 后续服务端业务也必须从当前 startLessonApplication 请求取得 runtimeServices，再调用 chatCompletion({messages,maxTokens,timeoutMs,signal}) 并读取 .content；流式业务使用当前请求的 chatCompletionStream。严禁在 withStoreWriteLock 写锁回调内执行模型调用、lookupStudent 或其他网络请求：先读快照，锁外完成模型或网络步骤，最后短时间加锁按最新记录合并写回。
 
 平台契约没有语音转写能力，仓库已有接入代码停用了录音入口和供应商 ASR；/api/asr 返回能力不可用。文字作答、评分和追问继续保留，不新增直连回退或 Key 表单。
 
 ## 核对与验证状态
+
+V0.9.8（同步扣子库 V0.9.6/V0.9.7）新增「题目范围确认」页（上传原图后先框选题目范围再识别）与单通道识别，仍不改变平台使用规则：页面启动不自动打开登录框、平台学生登录仅由按钮点击触发、不注册 Service Worker、身份变化重建页面并保留 iframe/挂载路径、业务数据按请求 dataScope/dataRoot 隔离；范围确认仅在服务端裁剪识别副本，不改原图、不落越权数据。
 
 本轮只读核对了 HTML、React 启动、Vite 基址、根构建脚本、服务发布布局、会话及身份监听、业务鉴权、作用域目录、模型网关、任务和存储调用关系。修复了原先 index.ts 用 SDK 写锁包住整个业务请求、导致模型在写锁内执行的问题。服务端响应结构保持一致，前端调用协议不变。
 

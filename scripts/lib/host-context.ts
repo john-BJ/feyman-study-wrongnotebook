@@ -48,7 +48,16 @@ export function dataRootOf(student: StudentInput): string {
   return path.resolve(process.cwd(), '.qa', 'host', `${student.schoolId}-${student.studentId}`)
 }
 
-export async function asStudent<T>(student: StudentInput, run: (inject: Inject) => Promise<T>): Promise<T> {
+export interface HostRuntimeOptions {
+  /** 覆盖宿主平台模型 stub（默认返回空内容）；用于在无真实模型时验收识别/批改链路 */
+  chatCompletion?: (input: { messages: { role: string; content: unknown }[]; maxTokens?: number; timeoutMs?: number }) => Promise<{ content: string }>
+}
+
+export async function asStudent<T>(
+  student: StudentInput,
+  run: (inject: Inject) => Promise<T>,
+  runtimeOpts: HostRuntimeOptions = {},
+): Promise<T> {
   const app = await hostApp()
   const kind = student.kind ?? 'student'
   const dataRoot = dataRootOf(student)
@@ -67,7 +76,7 @@ export async function asStudent<T>(student: StudentInput, run: (inject: Inject) 
     request: new Request('http://localhost/api/health'),
     context,
     pathSegments: ['api', 'health'],
-    runtimeServices: { chatCompletion: async () => ({ content: '' }) },
+    runtimeServices: { chatCompletion: runtimeOpts.chatCompletion ?? (async () => ({ content: '' })) },
   }
 
   return lessonRequests.run(input as never, () =>

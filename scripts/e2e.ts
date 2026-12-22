@@ -102,7 +102,8 @@ async function main() {
 
     const rec = await j(`/recognitions/${recTask.data.task_id}`)
     check('识别结果含 bbox', rec.data.channel_vision.steps.every((s: any) => s.bbox))
-    check('双通道 diff 非空', rec.data.diff.length > 0)
+    // V0.9.8（同步扣子库 V0.9.6）：网页识别单通道（无 OCR 通道）——不再产出双路 diff；兼容字段 channel_ocr.stem 由视觉结果派生题干
+    check('单通道识别：diff 为空且派生题干非空', rec.data.diff.length === 0 && rec.data.channel_ocr.stem.length > 0)
 
     const steps = rec.data.channel_vision.steps.map((s: any, i: number) => ({
       idx: i + 1,

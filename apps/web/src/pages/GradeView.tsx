@@ -616,7 +616,7 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
       <div className="actionbar" style={{ marginTop: 24 }}>
         <div style={{ flex: 1 }}>
           <div className="hint">
-            本题闭环完成：拍照 → 双通道识别 → 确认 v{state.confirm?.version ?? 1} → 定位 → 首次批改。
+            本题闭环完成：拍照 → 框选范围 → 大模型识别 → 确认 v{state.confirm?.version ?? 1} → 定位 → 首次批改。
           </div>
         </div>
         {state.subQuestions.length > 1 && state.activeSubId && (

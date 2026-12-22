@@ -2,10 +2,10 @@
  * live 通道端到端自检（配合 scripts/fake-upstream.ts）
  *
  * 验证点：
- * 1. 真实模式下的请求构造与 JSON 解析（OCR / 视觉 / 推理三通道）
+ * 1. 真实模式下的请求构造与 JSON 解析（视觉单通道 / 推理）
  * 2. 503 时的指数退避重试（视觉通道前两次失败、第三次成功）
  * 3. 题库未命中时走模型自解，并带「未检索到原题」标注
- * 4. 三通道探活接口
+ * 4. 模型探活接口（单通道视觉 + 文本/费曼）
  */
 
 // 宿主模式下无自建登录（/api/auth/login → 410），本用例前提不存在，自动跳过
@@ -61,7 +61,7 @@ async function main() {
 
   const health = await j('/models/health')
   check('探活接口返回 live', health.data.mode === 'live', JSON.stringify(health.data))
-  check('三通道均连通', health.data.providers.every((p: any) => p.status === 'ok'), JSON.stringify(health.data.providers))
+  check('单通道视觉模型连通（无 OCR 角色）', health.data.providers.every((p: any) => p.status === 'ok') && !health.data.providers.some((p: any) => p.role === 'ocr'), JSON.stringify(health.data.providers.map((p: any) => p.role)))
   check('live_ready = true', health.data.live_ready === true)
 
   const fs = await import('node:fs/promises')
@@ -81,7 +81,8 @@ async function main() {
 
   const rec = await j(`/recognitions/${recTask.data.task_id}`)
   check('识别走 live 通道', rec.data.meta.provider_mode === 'live', rec.data.meta.provider_mode)
-  check('OCR 题干解析成功', (rec.data.channel_ocr.stem[0]?.text ?? '').includes('2^{0.3}'))
+  check('题干由视觉大模型单通道解析成功', (rec.data.questions?.[0]?.stem_text ?? rec.data.channel_ocr.stem[0]?.text ?? '').includes('2^{0.3}'))
+  check('识别轨迹无 ocr 调用（网页识别无 OCR 通道）', !(rec.data.meta.model_trace ?? []).some((t: any) => t.role === 'ocr'), JSON.stringify((rec.data.meta.model_trace ?? []).map((t: any) => t.role)))
   check('手写步骤解析成功', rec.data.channel_vision.steps.length === 2)
   check('bbox 解析为数字数组', Array.isArray(rec.data.channel_vision.steps[0].bbox))
 

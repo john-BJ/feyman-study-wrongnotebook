@@ -9,6 +9,10 @@ import { completeForRole, modelForRole, providerLabelForRole, type ModelMessage 
 import { recordApiUsage } from '../../modules/model-gateway/usage'
 import { apiContext, withRequestSignal } from './index'
 
+/**
+ * rdfz 专属外部模型 API：`/v1/ocr` 仍由模型网关 `ocr` 角色承接（API Key scope=ocr）。
+ * 网页拍题识别主流程自 V0.9.8 起已改为视觉大模型单通道，不经过本路由/不调用 OCR 模型。
+ */
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 

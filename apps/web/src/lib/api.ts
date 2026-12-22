@@ -1,5 +1,8 @@
 import type { ConfirmedSolution, ConfirmedStep, EditLog, GradeResult, LocateResult, Meta, Question, RecognizeResult, SubjectGraph, TaskState } from './types'
 import { identitySignal, identityVersion, invalidateIdentity, lessonUrl, requestPlatformLogin, subscribeIdentity } from './identity'
+import { withInstanceRetry } from './transient'
+
+export { withInstanceRetry }
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string) { super(message) }
@@ -178,7 +181,9 @@ export const api = {
       xhr.send(form)
     })
   },
-  recognize: (image_id: string, is_exam_question: boolean) => completeTask('/recognize', { image_id, is_exam_question }),
+  /** V0.9.8：region 为题目范围确认的归一化框选区域（0–1）；不传 = 整图识别 */
+  recognize: (image_id: string, is_exam_question: boolean, region?: { x: number; y: number; w: number; h: number }) =>
+    completeTask('/recognize', region ? { image_id, is_exam_question, region } : { image_id, is_exam_question }),
   task: (task_id: string) => request<TaskState>(`/tasks/${encodeURIComponent(task_id)}`),
   recognition: (task_id: string) => request<RecognizeResult>(`/recognitions/${encodeURIComponent(task_id)}`),
   /** 识别期预取状态：官方题源查到没、模型解答好没好 */
@@ -390,7 +395,8 @@ export async function pollTask(task_id: string, onTick: (task: TaskState) => voi
   for (;;) {
     identitySignal().throwIfAborted()
     if (epoch !== identityVersion()) throw new ApiError(409, 'IDENTITY_CHANGED', '身份已变化')
-    const task = terminalTasks.get(task_id) ?? await api.task(task_id)
+    // V0.9.8：多实例错位时偶发 404，短暂重试（同扣子库 V0.9.6）
+    const task = terminalTasks.get(task_id) ?? await withInstanceRetry(() => api.task(task_id), { tries: 8, gapMs: 600 })
     onTick(task)
     if (task.status === 'succeeded' || task.status === 'failed') { terminalTasks.delete(task_id); return task }
     if (Date.now() - started > 180000) throw new ApiError(504, 'POLL_TIMEOUT', '历史任务未完成，请重新发起处理')

@@ -30,11 +30,6 @@ export interface Sample {
   page: { width: number; height: number; blocks: PageBlock[] }
   steps: SampleStep[]
   removed: { block_id: string; text: string; reason: 'crossed_out' | 'draft' | 'margin' }[]
-  /**
-   * mock OCR 通道的公式读数。真实模式由模型返回；
-   * 这里显式给出"同一位置两个通道读出不同结果"的样本，用于复现冲突态。
-   */
-  ocr_overrides: { step: number; latex: string[] }[]
   locate_miss?: { notice: string }
   warnings?: string[]
 }
@@ -85,8 +80,8 @@ function mark(id: string, text: string, row: number): PageBlock {
 export const SAMPLES: Sample[] = [
   {
     sample_id: 's1',
-    title: '指数函数比大小 · 公式抄错（双通道冲突）',
-    tag: '冲突 · 概念误用',
+    title: '指数函数比大小 · 公式抄错（低置信待核对）',
+    tag: '低置信 · 概念误用',
     question_id: 'M-EXP-001',
     image_file: 's1-exp-compare.png',
     page: {
@@ -124,7 +119,6 @@ export const SAMPLES: Sample[] = [
       },
     ],
     removed: [],
-    ocr_overrides: [{ step: 1, latex: ['2^{0.3}>2^{0.8}'] }],
   },
   {
     sample_id: 's2',
@@ -168,7 +162,6 @@ export const SAMPLES: Sample[] = [
       },
     ],
     removed: [{ block_id: 'h2', text: 't=4', reason: 'crossed_out' }],
-    ocr_overrides: [{ step: 2, latex: ['(t-1)(t-4)=0', 't=1'] }],
     warnings: ['第 2 步手写笔画粘连，置信度低于阈值，需人工确认'],
   },
   {
@@ -198,12 +191,11 @@ export const SAMPLES: Sample[] = [
       { block_id: 'h2', text: '所以定点为 (0,3)', latex: String.raw`(0,3)`, conf: 0.93, status: 'verified' },
     ],
     removed: [],
-    ocr_overrides: [],
   },
   {
     sample_id: 's4',
     title: '指数型复合函数值域 · 漏掉 y>0',
-    tag: '切片冲突 · 条件遗漏',
+    tag: '待核对 · 条件遗漏',
     question_id: 'M-EXP-004',
     image_file: 's4-exp-range.png',
     page: {
@@ -235,7 +227,6 @@ export const SAMPLES: Sample[] = [
       { block_id: 'h3', text: '值域为 (-∞,2]', latex: String.raw`(-\infty,2]`, conf: 0.9, status: 'verified' },
     ],
     removed: [],
-    ocr_overrides: [{ step: 2, latex: ['y\\le 2', 'y=(1/2)^{t}'] }],
   },
   {
     sample_id: 's5',
@@ -260,7 +251,6 @@ export const SAMPLES: Sample[] = [
       { block_id: 'h3', text: '原式=2+3=5', latex: '5', conf: 0.95, status: 'verified' },
     ],
     removed: [],
-    ocr_overrides: [],
   },
   {
     sample_id: 's6',
@@ -291,12 +281,11 @@ export const SAMPLES: Sample[] = [
       { block_id: 'h3', text: '所以 1<x<2', latex: String.raw`1<x<2`, conf: 0.86, status: 'verified' },
     ],
     removed: [],
-    ocr_overrides: [],
   },
   {
     sample_id: 's7',
     title: '对数式表示 · 系数与指数混淆',
-    tag: '字符冲突 · 低置信 · 公式误用',
+    tag: '低置信 · 公式误用',
     question_id: 'M-LOG-003',
     image_file: 's7-log-express.png',
     page: {
@@ -322,7 +311,6 @@ export const SAMPLES: Sample[] = [
       { block_id: 'h3', text: '=m^{2}+n', latex: String.raw`m^{2}+n`, conf: 0.51, status: 'conflict' },
     ],
     removed: [],
-    ocr_overrides: [{ step: 3, latex: ['2m+n'] }],
     warnings: ['第 3 步上标位置歧义：2m 与 m² 两种读法均可能，需学生裁定'],
   },
   {
@@ -360,7 +348,6 @@ export const SAMPLES: Sample[] = [
       { block_id: 'h3', text: '所以 b>a>c', latex: String.raw`b>a>c`, conf: 0.81, status: 'verified' },
     ],
     removed: [],
-    ocr_overrides: [],
     locate_miss: {
       notice: '题干右上方被折角遮挡，区域指纹残缺，题库未命中',
     },

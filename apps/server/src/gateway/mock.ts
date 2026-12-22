@@ -1,80 +1,19 @@
 import { SAMPLE_MAP, blockBBox, blockOf, type Sample } from '../bank/samples'
 import { questionMap } from '../bank/questions'
-import type {
-  OcrBlock,
-  OcrOutput,
-  OcrFormula,
-  RemovedMark,
-  SolutionNode,
-  StandardSolution,
-  SubQuestion,
-  VisionStep,
-} from '../types'
-
-export type { OcrOutput }
+import type { RemovedMark, SolutionNode, StandardSolution, SubQuestion, VisionStep } from '../types'
 
 /**
- * Mock Provider：用作者标注的 8 条样本模拟两个通道的**独立输出**。
- * 关键设计：OCR 通道与 Vision 通道各自返回自己的读数，diff 由 merge 层真实计算，
- * 而不是把「冲突结论」直接写死——这样确认页的互校逻辑与真实模式完全同构。
+ * Mock Provider：用作者标注的 8 条样本模拟真实模型的**单通道**输出（V0.9.6 起不再有 OCR 通道）。
+ * 一个视觉大模型同时给出：题干 stem_text、学生手写步骤 steps、涂改 removed_marks 与多题切分 questions。
  */
 
 export interface VisionOutput {
   steps: VisionStep[]
   removed_marks: RemovedMark[]
-  /** AI 通道顺带读出的印刷体题干（识别期预取官方解答的依据；读不出为 null） */
+  /** 模型顺带读出的印刷体题干（识别期预取官方解答与题库定位的依据；读不出为 null） */
   stem_text?: string | null
-  /** 多题切分结果：单题也包装为长度 1；mock 旧结构可不填，由路由层包装 */
+  /** 多题切分结果：单题也包装为长度 1；旧结构可不填，由路由层包装 */
   questions?: SubQuestion[]
-}
-
-export function mockOcr(sample: Sample): OcrOutput {
-  const stemBlock = blockOf(sample, 'stem')!
-  const stemBBox = blockBBox(stemBlock)
-  const stem: OcrBlock[] = [
-    {
-      id: 'b1',
-      type: 'stem',
-      text: stemBlock.lines.join(''),
-      bbox: stemBBox,
-      conf: 0.96,
-    },
-  ]
-
-  const overrides = new Map(sample.ocr_overrides.map((o) => [o.step, o.latex]))
-  const formulas: OcrFormula[] = []
-  sample.steps.forEach((s, i) => {
-    const idx = i + 1
-    const block = blockOf(sample, s.block_id)
-    if (!block) return
-    const bbox = blockBBox(block)
-    const override = overrides.get(idx)
-    if (override) {
-      override.forEach((latex, k) => {
-        formulas.push({ id: `f${idx}_${k}`, latex, bbox, conf: 0.68 })
-      })
-      return
-    }
-    if (s.latex) {
-      formulas.push({ id: `f${idx}_0`, latex: s.latex, bbox, conf: 0.92 })
-    }
-  })
-
-  return {
-    stem,
-    formulas,
-    layout: {
-      regions: [
-        { kind: 'stem', bbox: stemBBox },
-        ...sample.steps.map((s) => {
-          const b = blockOf(sample, s.block_id)!
-          return { kind: 'handwriting', bbox: blockBBox(b) }
-        }),
-      ],
-    },
-    layout_source: 'model',
-    conf_source: 'model',
-  }
 }
 
 export function mockVision(sample: Sample): VisionOutput {
@@ -101,7 +40,25 @@ export function mockVision(sample: Sample): VisionOutput {
     }
   })
 
-  return { steps, removed_marks }
+  // 单通道唯一来源：题干也由同一个视觉大模型读出（以前由已删除的 mockOcr 提供）
+  const stemBlock = blockOf(sample, 'stem')
+  const stemText = stemBlock ? stemBlock.lines.join('') : ''
+  const stemBBox = stemBlock ? blockBBox(stemBlock) : null
+  const questions: SubQuestion[] = [
+    {
+      sub_id: 'q1',
+      idx: 1,
+      bbox: stemBBox,
+      stem_text: stemText,
+      question_type: 'solution',
+      steps,
+      removed_marks,
+      logical_steps: [],
+      diff: [],
+    },
+  ]
+
+  return { steps, removed_marks, stem_text: stemText, questions }
 }
 
 /** 题库未命中时，reason 模型的独立解答（mock 用自建题库里的同题解，标注来源为 model_solution） */

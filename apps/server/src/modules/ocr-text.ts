@@ -1,6 +1,10 @@
 import type { OcrBlock, OcrFormula, OcrOutput } from '../types'
 
 /**
+ * ⚠ rdfz 专属：本模块仅服务 `/v1/ocr` 外部 API；
+ * 网页题目识别主流程自 V0.9.8（同步扣子库 V0.9.6）起只调用单个视觉大模型（`vision` 通道），
+ * 不再调用任何 OCR 模型/OCR 通道（`/api/recognize` 不引用本文件）。
+ *
  * DeepSeek-OCR 只返回"纯文本 / Markdown"，不返回 JSON、逐块 bbox 与置信度。
  * 这里把它的文本输出适配成 §9.1 的 OcrOutput：
  * - bbox 一律置零，并在 layout_source 标 'none'（不估算、不伪造坐标）；
@@ -8,7 +12,7 @@ import type { OcrBlock, OcrFormula, OcrOutput } from '../types'
  * - 版面区域为空，下游按"未提供版面"降级处理。
  */
 
-/** liveOcr 与验证脚本共用的系统提示词（改这里即可同时生效） */
+/** `/v1/ocr` 外部 API 与验证脚本共用的系统提示词（网页识别主流程不使用） */
 export const OCR_SYSTEM_PROMPT =
   '你是试卷 OCR 引擎。只转写图片中的文字，按阅读顺序逐行输出；' +
   '不要输出 JSON、不要加标题、编号或解释，不要使用 Markdown 代码块。' +

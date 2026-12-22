@@ -11,10 +11,11 @@ import { IMAGE_SIG_TTL_SEC, signImagePath, verifyImageSig } from '../lib/image-s
 import { newId, nowIso } from '../lib/util'
 import { phashDistance, repo } from '../store/db'
 import type { ImageRec, RecognitionRec } from '../store/db'
-import { call, type CallTrace, type OcrOutput, type VisionOutput } from '../gateway'
+import { call, type CallTrace, type VisionOutput } from '../gateway'
 import { logger } from '../lib/logger'
 import { modelQuota } from '../lib/rate-limit'
-import { applyDiffToSteps, avgConf, buildDiff } from '../merge/diff'
+import { avgConf } from '../merge/diff'
+import { normalizeRegion, cropForRecognition, createBBoxRemapper } from '../lib/image-crop'
 import { publicTask, startTask } from '../tasks'
 import { locateQuestion } from '../locate/service'
 import { stemHashOf } from '../bank/loader'
@@ -40,7 +41,6 @@ import { overlapRatio } from '../lib/similarity'
 import { ERROR_LABELS } from '../types'
 import { normalizeStandardSolution } from '../modules/steps/normalize'
 import { normalizeWrongSteps } from '../modules/wrong-steps'
-import { notifyUserPoolChanged } from '../locate/dual-index'
 
 /** 是否允许走「确认 → 逐步批改」：解答题/未知题型，或带手写步骤的选择/填空题 */
 function canStepConfirm(q: SubQuestion): boolean {
@@ -231,181 +231,187 @@ export default async function flowRoutes(app: FastifyInstance) {
   /* ------------------------------- 识别 ------------------------------- */
 
   app.post('/api/recognize', async (req) => {
-    const user = requireOwner(req)
-    modelQuota.hit(user.account_id)
-    const { image_id, is_exam_question } = (req.body ?? {}) as {
-      image_id?: string
-      is_exam_question?: boolean
-    }
-    const img = repo.getImageOwned(String(image_id ?? ''), user.user_id)
-    if (!img) throw err.notFound('图片')
-
-    // 真题标记可在识别前调整，服务端以最新标记做内容合规闸门（§4）
-    if (typeof is_exam_question === 'boolean' && img.is_exam_question !== is_exam_question) {
-      repo.setImageExamFlag(img.image_id, user.user_id, is_exam_question)
-      img.is_exam_question = is_exam_question
-    }
-
-    const trace: CallTrace[] = []
-    const task = await startTask('recognize', user.user_id, async (ctx) => {
-      const buf = fs.readFileSync(path.join(getUploadDir(), img.file))
-      const imageBase64 = buf.toString('base64')
-
-      // 需求①：OCR 与 AI 同时起跑，不再「等 OCR 完成再启动 AI」。
-      // 用 allSettled：任一通道失败都不拖死另一条；印刷体失败按原口径降级为空通道。
-      ctx.setStage('双通道并行识别', 18)
-      const [ocrSettled, visionSettled] = await Promise.allSettled([
-        call<OcrOutput>(
-          'ocr',
-          { imageBase64, mime: img.mime, sampleId: img.sample_id, isExamQuestion: img.is_exam_question },
-          trace,
-        ),
-        call<VisionOutput>(
-          'vision',
-          { imageBase64, mime: img.mime, sampleId: img.sample_id, isExamQuestion: img.is_exam_question },
-          trace,
-        ),
-      ])
-
-      let ocr: OcrOutput
-      if (ocrSettled.status === 'fulfilled') {
-        ocr = ocrSettled.value
-      } else {
-        const code = (ocrSettled.reason as any)?.code
-        logger.warn({ task: ctx.task_id, code }, 'ocr channel unavailable')
-        ocr = { stem: [], formulas: [], layout: { regions: [] }, fallback: code === 'OCR_BLANK_IMAGE' ? 'blank' : 'unavailable' }
+      const user = requireOwner(req)
+      modelQuota.hit(user.account_id)
+      const { image_id, is_exam_question, region: regionRaw } = (req.body ?? {}) as {
+        image_id?: string
+        is_exam_question?: boolean
+        /** V0.9.6 题目范围确认：归一化框选区域 {x,y,w,h}（0–1，相对按 EXIF 摆正后的整图）；缺省 = 整图 */
+        region?: unknown
       }
-      // 手写通道是主通道：它失败就是识别失败（与原实现一致），不拿半份结果糊弄下游
-      if (visionSettled.status === 'rejected') throw visionSettled.reason
-      const vision = visionSettled.value
+      const img = repo.getImageOwned(String(image_id ?? ''), user.user_id)
+      if (!img) throw err.notFound('图片')
 
-      // 多题切分：以视觉通道的 questions[] 为准；旧结构/旧 mock 无 questions 时包装为单题
-      const rawQuestions: SubQuestion[] = vision.questions?.length
-        ? vision.questions
-        : [
-            {
-              sub_id: 'q1',
-              idx: 1,
-              bbox: null,
-              stem_text: (vision.stem_text || ocr.stem.map((b) => b.text).join('')).trim(),
-              question_type: 'unknown' as const,
-              steps: vision.steps,
-              removed_marks: vision.removed_marks,
-            },
-          ]
-      const questions: SubQuestion[] = []
-      ctx.setStage('按题分步与双通道互校', 78)
-      for (const q of rawQuestions) {
-        const qSteps = q.steps ?? []
-        // 只有「选择题/填空题 且 无手写步骤」才直接出答案；带手写步骤仍走确认 → 逐步判分
-        const direct = shouldDirectAnswer(q)
-        if (direct) {
-          // 选择题/填空题：直接输出答案 + 解析，不做逻辑分步与双通道互校
-          questions.push({ ...q, steps: qSteps, removed_marks: q.removed_marks ?? [], logical_steps: [], diff: [] })
-          continue
+      // V0.9.6：先校验题目范围（非法直接 400 INVALID_REGION；缺省/覆盖 ≥98% → 整图）
+      const region = normalizeRegion(regionRaw)
+
+      // 真题标记可在识别前调整，服务端以最新标记做内容合规闸门（§4）
+      if (typeof is_exam_question === 'boolean' && img.is_exam_question !== is_exam_question) {
+        repo.setImageExamFlag(img.image_id, user.user_id, is_exam_question)
+        img.is_exam_question = is_exam_question
+      }
+
+      const trace: CallTrace[] = []
+      const task = await startTask('recognize', user.user_id, async (ctx) => {
+        const buf = fs.readFileSync(path.join(getUploadDir(), img.file))
+
+        // V0.9.6：去掉手写识别中的 OCR 模型——识别只调用一个视觉大模型（是否有手写/切题/转写/分步全由模型判定）。
+        // 用户框选了题目范围时，先按区域裁出识别副本（原图不动），减少无关区域干扰与送模体积。
+        let imageBase64 = buf.toString('base64')
+        let imageMime: string = img.mime
+        let cropDim: { width: number; height: number } | null = null
+        if (region.source === 'user') {
+          const cropped = await cropForRecognition(buf, region)
+          imageBase64 = cropped.buf.toString('base64')
+          imageMime = cropped.mime
+          cropDim = { width: cropped.width, height: cropped.height }
         }
-        const logical = qSteps.length ? await refineSegmentsWithAI(qSteps, trace) : []
-        const relatedFormulas = q.bbox
-          ? ocr.formulas.filter((f) => overlapRatio(f.bbox, q.bbox!) >= 0.2)
-          : rawQuestions.length === 1
-            ? ocr.formulas
-            : []
-        const diff = buildDiff(relatedFormulas, qSteps)
-        const steps = applyDiffToSteps(qSteps, diff)
-        questions.push({ ...q, steps, logical_steps: logical, diff })
-      }
 
-      const multi = questions.length > 1
-      const primary = questions[0]
-      const allSteps = multi ? questions.flatMap((q) => q.steps) : primary.steps
-      const allDiff = multi ? questions.flatMap((q) => q.diff ?? []) : primary.diff ?? []
-      const primaryLogical = primary.logical_steps ?? []
-      const removedMarks = multi ? vision.removed_marks : primary.removed_marks
-
-      // 需求①：单题在 AI 给出题面时就并行预取官方解答 + 模型解答；多题由各子题按需检索（避免错用整图题面）
-      const stemForQuery = (primary.stem_text || vision.stem_text || ocr.stem.map((b) => b.text).join('')).trim()
-      if (!multi) {
-        ctx.setStage('检索官方解答（后台并行）', 62)
-        startPrefetch(ctx.task_id, stemForQuery, trace)
-      }
-
-      // T1/T2：识别期后台打知识标签 + 预生成题目级费曼探针（fire-and-forget，不阻塞识别返回）
-      if (stemForQuery) {
-        startTagging(ctx.task_id, stemForQuery)
-        void prepareProbePool(
-          { ownerId: user.user_id, recognitionTaskId: ctx.task_id, stem: stemForQuery, questionId: null, knowledgePoints: [] },
+        ctx.setStage('大模型识别题目与手写步骤', 18)
+        const vision: VisionOutput = await call<VisionOutput>(
+          'vision',
+          { imageBase64, mime: imageMime, sampleId: img.sample_id, isExamQuestion: img.is_exam_question },
           trace,
-        ).catch(() => undefined)
-      }
-
-      const visionAvg = avgConf(allSteps.map((s) => s.conf))
-      const warnings: string[] = []
-      if (multi) {
-        const directCount = questions.filter((q) => shouldDirectAnswer(q)).length
-        warnings.push(
-          directCount > 0
-            ? `识别到 ${questions.length} 道题，已自动切分；其中 ${directCount} 道无手写步骤的选择题/填空题将直接给出答案与解析`
-            : `识别到 ${questions.length} 道题，已自动切分；各题均有手写步骤，将逐题确认后批改`,
         )
-      }
-      if (ocr.fallback && ocr.fallback !== 'unavailable' && ocr.fallback !== 'blank') {
-        warnings.push('印刷体通道未成功，已用视觉模型兜底（单通道降级），题干与公式请重点核对')
-      }
-      if (ocr.fallback === 'unavailable') warnings.push('印刷体通道不可用，本次没有识别题干：请对照原图人工补录，或稍后重试')
-      if (ocr.fallback === 'blank') warnings.push('图片近乎空白，未做印刷体识别：请重新拍摄，让题目占满画面')
-      // OCR 上游（纯文本模型）不返回 bbox 与逐块置信度：只记服务端开发日志，不向学生展示技术告警
-      if (ocr.layout_source === 'none') {
-        logger.debug({ task: ctx.task_id }, 'ocr layout unavailable: dual-channel cross-check runs on handwriting/text only')
-      }
-      if (ocr.conf_source === 'none') {
-        logger.debug({ task: ctx.task_id }, 'ocr confidence unavailable: placeholder confidence is not used for grading')
-      }
-      if (!img.sample_id && trace[0]?.model.startsWith('mock')) {
-        warnings.push('该图片未绑定演示样本，当前演示模式下无法产生识别结果')
-      }
-      if (allSteps.some((s) => s.conf < 0.6)) warnings.push('存在置信度偏低的步骤，已标记为待核对')
-      if (allDiff.some((d) => d.status === 'conflict')) warnings.push('双通道存在读数冲突，需在确认页裁定')
-      if (primaryLogical.length && primaryLogical.length < primary.steps.length) {
-        warnings.push(`已按学生书写逻辑把 ${primary.steps.length} 行识别结果合并为 ${primaryLogical.length} 步，请核对分步是否与你的思路一致`)
-      }
 
-      const result: RecognizeResult = {
-        task_id: ctx.task_id,
-        image_uri: `/api/images/${img.image_id}`,
-        channel_ocr: { stem: ocr.stem, formulas: ocr.formulas, layout: ocr.layout },
-        channel_vision: { steps: multi ? vision.steps : primary.steps, removed_marks: removedMarks, logical_steps: multi ? [] : primaryLogical },
-        diff: multi ? [] : primary.diff ?? [],
-        questions,
-        meta: {
-          provider_mode: trace[0]?.model.startsWith('mock') ? 'mock' : 'live',
-          ocr_conf_avg: avgConf(ocr.formulas.map((f) => f.conf)),
-          vision_conf_avg: visionAvg,
-          low_confidence: visionAvg < 0.7 || allSteps.some((s) => s.conf < 0.6),
-          warnings,
-          model_trace: trace,
-          ocr_fallback: ocr.fallback ?? null,
-          ocr_layout: ocr.layout_source ?? 'model',
-          ocr_conf_source: ocr.conf_source ?? 'model',
-          prefetch: getPrefetch(ctx.task_id) ?? undefined,
-          knowledge_tags: getTagging(ctx.task_id) ?? undefined,
-          oracle: img.sample_id && trace[0]?.model.startsWith('mock') ? SAMPLE_ORACLE[img.sample_id] ?? null : null,
-        },
-      }
+        // 送模型的是「框选区域的裁剪副本」，模型返回的 bbox 是副本像素坐标：
+        // 统一映射回整图像素坐标，确认页的「原图 + 步骤框高亮」才能对得上（整图识别时不映射）
+        if (cropDim) {
+          const mapBox = createBBoxRemapper(region, img.width, img.height, cropDim.width, cropDim.height)
+          // 单题时 vision.steps / vision.removed_marks 与 questions[0] 里是同一个数组引用，用 visited 防重复映射
+          const visited = new Set<object>()
+          const remapList = (list: { bbox?: SubQuestion['bbox'] }[] | undefined) => {
+            if (!list || visited.has(list)) return
+            visited.add(list)
+            for (const item of list) item.bbox = mapBox(item.bbox)
+          }
+          for (const q of vision.questions ?? []) {
+            q.bbox = mapBox(q.bbox)
+            remapList(q.steps)
+            remapList(q.removed_marks)
+          }
+          remapList(vision.steps)
+          remapList(vision.removed_marks)
+        }
 
-      const rec: RecognitionRec = {
-        ...result,
-        image_id: img.image_id,
-        owner_id: user.user_id,
-        sample_id: img.sample_id,
-        created_at: nowIso(),
-      }
-      repo.insertRecognition(rec)
-      ctx.setStage('整理结果', 95)
+        // 多题切分：以视觉大模型的 questions[] 为准；旧结构/旧 mock 无 questions 时包装为单题
+        const rawQuestions: SubQuestion[] = vision.questions?.length
+          ? vision.questions
+          : [
+              {
+                sub_id: 'q1',
+                idx: 1,
+                bbox: null,
+                stem_text: (vision.stem_text || '').trim(),
+                question_type: 'unknown' as const,
+                steps: vision.steps,
+                removed_marks: vision.removed_marks,
+              },
+            ]
+        const questions: SubQuestion[] = []
+        ctx.setStage('按学生逻辑分步', 72)
+        for (const q of rawQuestions) {
+          const qSteps = q.steps ?? []
+          // 只有「选择题/填空题 且 无手写步骤」才直接出答案；带手写步骤仍走确认 → 逐步判分
+          const direct = shouldDirectAnswer(q)
+          if (direct) {
+            // 选择题/填空题：直接输出答案 + 解析，不做逻辑分步
+            questions.push({ ...q, steps: qSteps, removed_marks: q.removed_marks ?? [], logical_steps: [], diff: [] })
+            continue
+          }
+          const logical = qSteps.length ? await refineSegmentsWithAI(qSteps, trace) : []
+          questions.push({ ...q, steps: qSteps, logical_steps: logical, diff: [] })
+        }
+
+        const multi = questions.length > 1
+        const primary = questions[0]
+        const allSteps = multi ? questions.flatMap((q) => q.steps) : primary.steps
+        const primaryLogical = primary.logical_steps ?? []
+        const removedMarks = multi ? vision.removed_marks : primary.removed_marks
+
+        // 题干（由视觉大模型读出）：单题在拿到题面时就并行预取官方解答 + 模型解答；多题由各子题按需检索
+        const stemForQuery = (primary.stem_text || vision.stem_text || '').trim()
+        if (!multi) {
+          ctx.setStage('检索官方解答（后台并行）', 82)
+          startPrefetch(ctx.task_id, stemForQuery, trace)
+        }
+
+        // T1/T2：识别期后台打知识标签 + 预生成题目级费曼探针（fire-and-forget，不阻塞识别返回）
+        if (stemForQuery) {
+          startTagging(ctx.task_id, stemForQuery)
+          void prepareProbePool(
+            { ownerId: user.user_id, recognitionTaskId: ctx.task_id, stem: stemForQuery, questionId: null, knowledgePoints: [] },
+            trace,
+          ).catch(() => undefined)
+        }
+
+        const visionAvg = avgConf(allSteps.map((s) => s.conf))
+        const warnings: string[] = []
+        if (multi) {
+          const directCount = questions.filter((q) => shouldDirectAnswer(q)).length
+          warnings.push(
+            directCount > 0
+              ? `识别到 ${questions.length} 道题，已自动切分；其中 ${directCount} 道无手写步骤的选择题/填空题将直接给出答案与解析`
+              : `识别到 ${questions.length} 道题，已自动切分；各题均有手写步骤，将逐题确认后批改`,
+          )
+        }
+        if (!img.sample_id && trace[0]?.model.startsWith('mock')) {
+          warnings.push('该图片未绑定演示样本，当前演示模式下无法产生识别结果')
+        }
+        if (allSteps.some((s) => s.conf < 0.6)) warnings.push('存在置信度偏低的步骤，已标记为待核对')
+        if (primaryLogical.length && primaryLogical.length < primary.steps.length) {
+          warnings.push(`已按学生书写逻辑把 ${primary.steps.length} 行识别结果合并为 ${primaryLogical.length} 步，请核对分步是否与你的思路一致`)
+        }
+
+        // 兼容字段（V0.9.5 及更早：channel_ocr = OCR 模型输出；V0.9.6 起 OCR 通道已移除，由视觉大模型结果派生：仅题干文本块，公式/版面恒空）
+        const compatStemText = (multi ? vision.stem_text || stemForQuery : primary.stem_text || vision.stem_text || '').trim()
+        const compatBBox = (multi ? null : primary.bbox) ?? ([0, 0, 0, 0] as [number, number, number, number])
+        const channel_ocr = {
+          stem: compatStemText
+            ? [{ id: 'b1', type: 'stem' as const, text: compatStemText, bbox: compatBBox, conf: 0.8 }]
+            : [],
+          formulas: [],
+          layout: { regions: [] },
+        }
+
+        const result: RecognizeResult = {
+          task_id: ctx.task_id,
+          image_uri: `/api/images/${img.image_id}`,
+          region,
+          channel_ocr,
+          channel_vision: { steps: multi ? vision.steps : primary.steps, removed_marks: removedMarks, logical_steps: multi ? [] : primaryLogical },
+          // 单通道识别：没有第二路读数，不再产出「双通道互校」差异
+          diff: [],
+          questions,
+          meta: {
+            provider_mode: trace[0]?.model.startsWith('mock') ? 'mock' : 'live',
+            ocr_conf_avg: 0,
+            vision_conf_avg: visionAvg,
+            low_confidence: visionAvg < 0.7 || allSteps.some((s) => s.conf < 0.6),
+            warnings,
+            model_trace: trace,
+            ocr_fallback: null,
+            ocr_layout: 'none',
+            ocr_conf_source: 'none',
+            prefetch: getPrefetch(ctx.task_id) ?? undefined,
+            knowledge_tags: getTagging(ctx.task_id) ?? undefined,
+            oracle: img.sample_id && trace[0]?.model.startsWith('mock') ? SAMPLE_ORACLE[img.sample_id] ?? null : null,
+          },
+        }
+
+        const rec: RecognitionRec = {
+          ...result,
+          image_id: img.image_id,
+          owner_id: user.user_id,
+          sample_id: img.sample_id,
+          created_at: nowIso(),
+        }
+        repo.insertRecognition(rec)
+        ctx.setStage('整理结果', 95)
+      })
+
+      return { task_id: task.task_id }
     })
-
-    return { task_id: task.task_id }
-  })
-
   app.get('/api/tasks/:task_id', async (req) => {
     const user = requireOwner(req)
     const { task_id } = req.params as { task_id: string }
@@ -511,8 +517,8 @@ export default async function flowRoutes(app: FastifyInstance) {
       }
     })
 
-    // 服务端二次校验：冲突项必须已裁定，不存在「忽略冲突直接确认」的路径
-    const activeDiff = sub?.diff ?? rec.diff
+    // 服务端二次校验：待核对项必须已裁定，不存在「忽略冲突直接确认」的路径（V0.9.6 起单通道无 diff，仅旧记录会走到这里）
+    const activeDiff = sub?.diff ?? rec.diff ?? []
     const conflictSteps = activeDiff.filter((d) => d.status === 'conflict').map((d) => d.step)
     const resolved = new Set((body.resolved_conflicts ?? []).map(Number))
     const unresolved = conflictSteps.filter((s) => !resolved.has(s))
@@ -520,8 +526,8 @@ export default async function flowRoutes(app: FastifyInstance) {
       throw new ApiError(
         409,
         'CONFLICT_UNRESOLVED',
-        `第 ${unresolved.join('、')} 步的双通道冲突尚未裁定`,
-        '每个冲突项必须选择其中一个候选或自行改写后才能确认',
+        `第 ${unresolved.join('、')} 步的待核对项尚未裁定`,
+        '每个待核对项必须选择其中一个候选或自行改写后才能确认',
       )
     }
 
@@ -726,6 +732,7 @@ export default async function flowRoutes(app: FastifyInstance) {
           if (!repo.findUserQuestionByStemHash(hash)) {
             repo.insertUserQuestion({
               uq_id: newId('uq'),
+              // 公共题池全站共享、不按档案隔离：owner_id 记录账号（非档案 owner）
               owner_id: user.user_id,
               question_id: null,
               stem: stemText,

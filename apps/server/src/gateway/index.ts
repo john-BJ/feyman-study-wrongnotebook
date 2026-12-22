@@ -3,8 +3,8 @@ import { ApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
 import { currentRequest, platformCompletion } from '../host'
 import { asrConfigured, modelForRole, probeAsr, probeRole, providerFor, providerLabelForRole, type ModelRole } from '../model-providers'
-import { liveDirectAnswer, liveFeynman, liveFeynmanProbe, liveJson, liveOcr, liveOcrFallback, liveReason, liveVision } from './live'
-import type { OcrOutput, VisionOutput } from './mock'
+import { liveDirectAnswer, liveFeynman, liveFeynmanProbe, liveJson, liveReason, liveVision } from './live'
+import type { VisionOutput } from './mock'
 
 export type Role = ModelRole
 export interface CallTrace { role: string; model: string; ms: number }
@@ -42,17 +42,9 @@ export async function call<T>(role: Role, input: CallInput, trace: CallTrace[] =
   const started = Date.now()
   try {
     let result: unknown
-    if (role === 'ocr') {
+    if (role === 'vision') {
       if (!input.imageBase64 || !input.mime) throw new ApiError(400, 'MISSING_IMAGE', '缺少图片数据')
-      const image = { imageBase64: input.imageBase64, mime: input.mime, timeoutMs: env.ocrTimeoutSec * 1000 }
-      try { result = await withRetry(() => liveOcr(image)) }
-      catch (error) {
-        currentRequest().request.signal.throwIfAborted()
-        if (error instanceof ApiError && error.code === 'OCR_BLANK_IMAGE') throw error
-        result = await liveOcrFallback({ ...image, timeoutMs: env.llmTimeoutSec * 1000 })
-      }
-    } else if (role === 'vision') {
-      if (!input.imageBase64 || !input.mime) throw new ApiError(400, 'MISSING_IMAGE', '缺少图片数据')
+      // V0.9.8：网页识别只走视觉大模型单通道（无 OCR 模型/OCR 通道）；视觉失败即识别失败
       result = await withRetry(() => liveVision({ imageBase64: input.imageBase64!, mime: input.mime!, timeoutMs: env.visionTimeoutSec * 1000 }))
     } else if (role === 'feynman_probe') {
       if (!input.probeContext) throw new ApiError(400, 'MISSING_PROBE_CONTEXT', '缺少追问上下文')
@@ -93,12 +85,11 @@ export async function call<T>(role: Role, input: CallInput, trace: CallTrace[] =
   }
 }
 export function gatewayMode() {
-  const direct = env.modelMode !== 'platform' && (['ocr', 'vision', 'reason', 'feynman', 'feynman_probe'] as const).some((role) => providerFor(role))
+  const direct = env.modelMode !== 'platform' && (['vision', 'reason', 'feynman', 'feynman_probe'] as const).some((role) => providerFor(role))
   return {
     mode: 'live',
     provider: direct ? (env.modelMode === 'direct' ? '直连模型（硅基流动 / 智谱）' : '直连模型（硅基流动 / 智谱），失败回退平台') : '宿主模型服务',
     models: {
-      ocr: modelForRole('ocr'),
       vision: modelForRole('vision'),
       reason: modelForRole('reason'),
       feynman: modelForRole('feynman'),
@@ -113,7 +104,7 @@ export function gatewayMode() {
     },
   }
 }
-export type { OcrOutput, VisionOutput }
+export type { VisionOutput }
 export interface ProviderHealth {
   role: Role | 'asr'
   label: string
@@ -156,8 +147,7 @@ function classifyPlatformProbeFailure(error: unknown): PlatformProbeFailure {
 
 export async function healthCheck() {
   const defs: { role: ModelRole; label: string }[] = [
-    { role: 'ocr', label: '印刷体识别' },
-    { role: 'vision', label: '手写识别' },
+    { role: 'vision', label: '题目识别（视觉大模型）' },
     { role: 'reason', label: '解题与核验' },
     { role: 'feynman', label: '费曼评分' },
   ]

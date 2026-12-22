@@ -2,6 +2,51 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.8] - 2026-12-22
+
+基线 `0.9.5`（`f99f096`）。同步扣子 AI 库 `john-BJ/cuoti-feynman-coze` `V0.9.5 → V0.9.7`（`2f8f970..375a8da`，含 4 个提交：`84c396a`、`737cc14`、`ebd02cd`、`375a8da`）中与网页/课件使用相关的全部业务改动，版本号统一为 `0.9.8`；rdfz 宿主身份、课件运行时、模型网关、`/v1/ocr` 外部 API、数据存档与托管默认关闭出网等专属层保持不变。
+
+### 网页识别去掉 OCR 通道：改为单通道视觉大模型
+
+- **识别链路**：`apps/server/src/routes/flow.ts` 的 `/api/recognize` 不再并行调用 `ocr` + `vision`，只调用 `call('vision')`（平台多模态模型或直连 GLM-5.3-Flash）；视觉失败即识别失败。`channel_ocr` 保留为兼容派生字段（`stem` 取视觉 `stem_text`、`formulas=[]`、`layout.regions=[]`），`diff` 恒为 `[]`，`meta.ocr_conf_avg=0 / ocr_fallback=null / ocr_layout='none' / ocr_conf_source='none'`；删除印刷体/空白图/双通道冲突等告警与「双通道冲突尚未裁定」文案（改为「待核对项尚未裁定」）。
+- **网关与健康检查**：`apps/server/src/gateway/index.ts` 删除 `call('ocr')` 分支与 `liveOcr/liveOcrFallback` 引用；`gatewayMode().models` 与 `healthCheck()` 不再出现 `ocr` 角色（题目识别仅 `vision`，标签改为「题目识别（视觉大模型）」）；`gateway/live.ts` 删除 `liveOcr / liveOcrFallback / structuredOcrOrNull / assertNotBlank`，`VISION_SYSTEM / VISION_USER` 改为单模型全包提示词（判断方向/切题/题干与公式/选项/学生手写/涂改，「没有手写就返回空 steps，不编造」）；`gateway/mock.ts` 删除 `mockOcr`，`mockVision` 补 `stem_text / questions` 成为单通道唯一来源；`bank/samples.ts` 移除 `ocr_overrides`，样本标题/标签去掉「双通道冲突/切片冲突/字符冲突」措辞（保留 `status='conflict'` 表示低置信待核对）。
+- **rdfz 专属保留**：模型网关 `ModelRole` 仍含 `ocr`/`ocr_fallback`、`cuoti-ocr` 别名、API Key `ocr` scope、`routes/v1/ocr.ts` 与 `modules/ocr-text.ts`（加注「仅 `/v1/ocr` 外部 API 使用」）；`env.ocrTimeoutSec` / `MODEL_OCR` 等保留给该外部 API，不参与网页主流程。`/api/models/health` 主通道变为 vision / reason / feynman + 可选 asr（不再要求配置 OCR 才能 `live_ready`）。
+- **脚本/测试**：删除 `scripts/verify-ocr.ts` 与 `package.json` 的 `test:ocr`（网页 OCR 通道验证）；`scripts/e2e.ts` / `e2e-live.ts` / `fake-upstream.ts` / `qa-mode-switch.ts` 改为单通道口径（保留 fake-upstream 的 OCR 桩仅服务 `/v1/ocr`）。
+
+### 新增：题目范围确认（上传后框选范围再识别）
+
+- **接口**：`POST /api/recognize` 接受可选 `region: {x,y,w,h}`（0–1 归一化，相对按 EXIF 摆正后的整图）。缺省或覆盖 ≥98% → 整图（`region.source='full'`）；过小（<0.05）/非有限/非法 → `400 INVALID_REGION`；指定区域时新增 `apps/server/src/lib/image-crop.ts`（`normalizeRegion()` + `cropForRecognition()`：`sharp().rotate()` 摆正 → `extract()` 裁剪 → JPEG 95）送出识别副本，原图不动；`createBBoxRemapper()` 把副本 bbox 映射回整图像素坐标。识别结果新增 `region` 字段并随记录落库。
+- **前端**：新增 `apps/web/src/pages/RangeConfirmView.tsx`（原图等比展示 + 半透明遮罩 + 选框：拖动移动、四角手柄缩放（Pointer Events 兼容触屏）、图上拉出新框、键盘方向键/Shift+方向键微调；「已选区域：宽 x% × 高 y%」、「整张图」重置、「确认范围并开始识别」/「重新选图」/「取消，返回重选」、图片加载失败错误态）；`useFlow.ts` 新增 `ranging` 阶段、`range` 状态与 `confirmRange()`：上传成功后停在范围确认页，确认后才调 `/api/recognize`；样本试看按整图直接识别；`retryPipeline()` 沿用已确认范围；`App.tsx` 渲染新阶段并把 `ranging` 计入忙碌态与第 0 步（流程忙碌期间仍禁止切换学习档案）；`lib/types.ts` 新增 `CropRect / RecognitionRegion` 与 `RecognizeResult.region?`；`lib/api.ts` 的 `recognize()` 支持 `region` 参数；`styles/app.css` 追加 `.range-*` 样式（含移动端通栏按钮与加大手柄）。
+- **服务端类型**：`apps/server/src/types.ts` 新增 `RecognitionRegion`，`RecognizeResult.region?`；`channel_ocr / diff / meta.ocr_*` 标注为兼容历史字段。
+
+### 修复：识别进度页阶段错位 + 多实例错位瞬时重试
+
+- **阶段错位（扣子库 V0.9.7）**：新增 `apps/web/src/lib/recognize-stages.ts` 的 `stageStatuses(stages, { uploaded, progress, succeeded })`：阶段完成 ⇔ 进度跨过**下一阶段**门槛（18 → 72 → 82 → 95），任意进度恰好一项 `active` 且已完成项都在其前；`RecognizeView.tsx` 改用该函数并补 `data-status`，阶段清单改为「大模型识别题目与手写步骤 → 按学生逻辑分步 → 官方解答检索（后台）→ 整理确认页」，修复进度刚到 18% 就提前打勾并把「按学生逻辑分步」标成进行中的问题。
+- **多实例错位重试**：新增 `apps/web/src/lib/transient.ts`（`isInstanceMiss` / `withInstanceRetry`），`api.ts` 的 `pollTask`（`tries: 8, gapMs: 600`）与 `useFlow.ts` 的识别结果读取、确认、定位、`/api/grade`（`codes: ['CONFIRM_REQUIRED']`）、批改结果读取、直接答案解析、复做/台账读回等接入有限次瞬时重试。
+
+### 使用说明与文案（网页使用规则）
+
+- 登录页「一道错题，四步走完」改为「① 拍照上传与范围确认（原图直传，拖动方框圈出要识别的题目区域，确认后才开始识别）→ ② 大模型识别（是否有手写也由模型判断）→ ②b 回显确认（待核对步骤须确认）→ ③④ 定位与批改」。
+- `UploadView`、`ConfirmView`、`GradeView`、`ImageStage`、`SettingsPanel`（「本轮范围」）、`RecognizeView`（阶段、徽标、贴士）与 `App.tsx` 页脚文案同步为「范围确认 → 大模型识别 → 待核对」；离线预览 `scripts/preview-mock.mjs` 同步单通道数据、样本标签、模型健康角色，补充 `/api/profiles`、`/api/keys` 预览桩与 `PREVIEW_LOGGED_OUT=1` 未登录预览模式（用于验证平台学生登录提示与使用说明）。
+
+### 文档
+
+- 更新 `README.md`（版本徽章/当前版本、新增「V0.9.8 同步说明」、项目简介/功能表/使用说明/环境变量/测试命令/已知限制）、`CHANGELOG.md`、`AGENTS.md`（平台模型与识别通道说明）、`.env.example`（OCR 变量注记仅 `/v1/ocr`）、`docs/ocr-channel-timeout-analysis.md` 与 `docs/ocr-replacement-verification.md`（历史文档注记）。
+- 版本号：根 `package.json`、`apps/server/package.json`、`apps/web/package.json` → `0.9.8`；页面标题自动变为 `错题本 · 费曼融合 V0.9.8`（`pnpm-lock.yaml` 不记录根版本，无需变更）。
+
+### 测试与验证
+
+- 新增 `tests/unit/ocr-single-channel-v098.test.ts`（单通道主流程/范围归一化/bbox 映射/无手写直答/`/v1/ocr` 保留/旧文案扫描）、`tests/unit/instance-retry-v098.test.ts`、`tests/unit/recognize-stages-v098.test.ts`；`pnpm run test:unit` **149/149**。
+- 新增 `scripts/qa-v098-host.ts`（`pnpm run test:v098`）**46/46**：托管规则（`auth_mode=platform`、API Key/存档/联网/向量路关闭、本地账号登录 410）、健康检查无 `ocr`、上传原图直传、非法 region 400、无 region 整图单通道识别、带 region 裁剪副本+bbox 映射、单通道确认与批改、前端使用规则静态断言（不注册 SW、`PlatformRoot`、登录页不自动弹窗、使用说明已更新）。
+- `pnpm run build`、`pnpm run check:secrets`、`pnpm run verify:rdfz` **16/16**；`test:modes` 5/5、`test:api:gateway` 28/28（`/v1/ocr` 外部 API 仍通过）、`test:dual` 21/21、`test:profiles` 26/26、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy`（`MODEL_MODE=platform`）28/28。
+- 离线预览浏览器走查（puppeteer-core + Edge）**25/25**：未登录页使用说明、平台登录提示、不注册 SW、样本标签、设置「本轮范围」、上传→范围确认（未确认不发起识别）→拖动右下角手柄缩小选框→确认后请求携带 `region`→识别进度页阶段状态→回显确认；桌面与手机视口无横向溢出、无控制台/404 错误。
+
+### 兼容性与发布
+
+- 不删除/不改名 `RecognizeResult` 既有字段：旧记录（含 `channel_ocr / diff / meta.ocr_*`）台账、批改页、确认页照常读取；新记录 `diff` 恒为 `[]`，确认页不再出现强制冲突裁定。
+- `POST /api/uploads` 不变（原图直传、样本绑定、去重）；`region` 为可选参数，不传时行为与 `0.9.5` 一致（整图识别）。不新增必填环境变量；旧 `db.json`、旧定位快照零迁移。
+- **线上**：需人工在 rdfz.ai 平台用 `pnpm build` 产物重新发布课件并按公开站点走查清单复测。
+
 ## [0.9.5] - 2026-12-21
 
 基线 `0.9.4`（`4bbdafb`）。按《错题本三站同步核对-20261221》修改指令，完成 P0「补齐 V0.7.0 未同步项」与 P1「双路检索互校 + 家长/学生多档案」；三处 `package.json` 与页面标题统一为 `0.9.5`，与 `john-BJ/-`、`cuoti-feynman-coze` 同版标记。全程逐块移植，保留 rdfz 宿主身份、课件运行时、数据存档、`/v1`、`MODEL_MODE=platform` 托管默认等专属层。

@@ -1,4 +1,3 @@
-import sharp from 'sharp'
 import { ApiError } from '../lib/errors'
 import { stripMathDelims } from '../lib/math-delims'
 import { logger } from '../lib/logger'
@@ -7,9 +6,8 @@ import { completeForRole } from '../model-providers'
 import { ERROR_LABELS, SOLUTION_STAGES } from '../types'
 import type { ChatRole } from '../modules/model-gateway'
 import { normalizeStage, normalizeSummary } from '../modules/steps/normalize'
-import { OCR_SYSTEM_PROMPT, isDegenerateOcrText, normalizeModelText, textToOcrOutput } from '../modules/ocr-text'
-import type { ErrorLabel, OcrBlock, OcrFormula, QuestionType, RemovedMark, SolutionNode, SubQuestion, VisionStep } from '../types'
-import type { OcrOutput, VisionOutput } from './mock'
+import type { ErrorLabel, QuestionType, RemovedMark, SolutionNode, SubQuestion, VisionStep } from '../types'
+import type { VisionOutput } from './mock'
 
 const reqSignal = () => lessonRequests.getStore()?.request.signal
 const JSON_ONLY = '只输出一个 JSON 对象，不要输出解释、不要使用 Markdown 代码块。'
@@ -96,48 +94,6 @@ function num(value: unknown, fallback: number): number {
 function bboxOf(value: unknown): [number, number, number, number] | null {
   if (!Array.isArray(value) || value.length < 4) return null
   return [num(value[0], 0), num(value[1], 0), num(value[2], 0), num(value[3], 0)]
-}
-function structuredOcrOrNull(text: string): OcrOutput | null {
-  if (!text.includes('{') || !text.includes('}')) return null
-  try {
-    const raw = parseJsonObject(text)
-    if (!Array.isArray(raw?.stem) || !Array.isArray(raw?.formulas)) return null
-    const stem: OcrBlock[] = []
-    const formulas: OcrFormula[] = []
-    raw.stem.forEach((b: any, i: number) => {
-      const bbox = bboxOf(b?.bbox)
-      if (bbox) stem.push({ id: String(b?.id ?? `b${i + 1}`), type: 'stem', text: String(b?.text ?? ''), bbox, conf: num(b?.conf, 0.5) })
-    })
-    raw.formulas.forEach((f: any, i: number) => {
-      const bbox = bboxOf(f?.bbox)
-      if (bbox) formulas.push({ id: String(f?.id ?? `f${i + 1}`), latex: String(f?.latex ?? ''), bbox, conf: num(f?.conf, 0.5) })
-    })
-    if (!stem.length && !formulas.length) return null
-    return { stem, formulas, layout: { regions: [] }, layout_source: 'model', conf_source: 'model' }
-  } catch { return null }
-}
-async function assertNotBlank(imageBase64: string): Promise<void> {
-  const { data, info } = await sharp(Buffer.from(imageBase64, 'base64')).greyscale()
-    .resize({ width: 400, withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true })
-  let dark = 0
-  for (const value of data) if (value < 200) dark++
-  if (dark / (info.width * info.height) < 0.0015) {
-    throw new ApiError(400, 'OCR_BLANK_IMAGE', '图片近乎空白，没有可识别的印刷体内容', '请重新拍摄：让题目占满画面、避免逆光或纯白纸张')
-  }
-}
-export async function liveOcr(input: ImageInput): Promise<OcrOutput> {
-  await assertNotBlank(input.imageBase64)
-  const content = await completeForRole('ocr', [
-    { role: 'system', content: OCR_SYSTEM_PROMPT },
-    imageMessage(input, '转写图片中的印刷体文字与公式。'),
-  ], 2000, input.timeoutMs, { signal: reqSignal() })
-  const text = normalizeModelText(content)
-  const structured = structuredOcrOrNull(text)
-  if (structured) return structured
-  if (isDegenerateOcrText(text)) throw new ApiError(502, 'OCR_DEGENERATE', 'OCR 输出退化（重复符号），判定为无效识别', '已自动切换视觉兜底；若持续出现，请稍后重试')
-  const out = textToOcrOutput(text)
-  if (!out.stem.length && !out.formulas.length) throw new ApiError(502, 'OCR_EMPTY_OUTPUT', 'OCR 未识别出题干或公式')
-  return out
 }
 const QUESTION_TYPES: QuestionType[] = ['single_choice', 'multi_choice', 'fill_blank', 'solution', 'true_false', 'unknown']
 
@@ -234,19 +190,26 @@ export function parseVisionOutput(content: string): VisionOutput {
   }
 }
 
+/**
+ * 题目识别（单通道视觉大模型，V0.9.8 同步自扣子库 V0.9.6：网页识别不再有 OCR 模型/OCR 通道）：
+ * 「图里有没有手写、有几道题、怎么切分、题干/选项/公式/步骤怎么写」全部由本模型判定。
+ * 注：rdfz 专属的 `/v1/ocr` 外部 API 仍独立使用 `modules/ocr-text.ts` 与模型网关 `ocr` 角色，不经过本函数。
+ */
 const VISION_SYSTEM =
-  '你是题目照片识别引擎（印刷体题干 + 学生手写步骤）。图片可能整体被旋转（0/90/180/270 度），请按文字实际方向阅读，不要按画面方向。' +
-  '先判断图片里有几道题，按从上到下、从左到右编号；每道题单独输出一个对象，不同题的手写步骤不得合并。' +
+  '你是题目照片识别引擎：一次完成整张图片的全部识别（印刷体题干 + 选项 + 公式 + 学生手写步骤），图片之外没有别的识别通道。' +
+  '图片可能整体被旋转（0/90/180/270 度），请按文字实际方向阅读，不要按画面方向。' +
+  '第一步先判断图片里有几道题，按从上到下、从左到右编号；每道题单独输出一个对象，不同题的手写步骤不得合并。' +
   '每道题：bbox 是题目区域 [x,y,w,h]（整图像素坐标）；stem_text 原样抄写该题的印刷体题干（没有就给空串）；' +
+  '题干里的公式用 LaTeX 写进 stem_latex（没有就给空串）；' +
   'question_type 取 single_choice/multi_choice/fill_blank/solution/true_false，判断不了用 unknown；' +
   '选择题 options 给 2-8 个选项（key 为 A/B/C/D…，text 为选项内容）；' +
-  'steps 是该题下学生写了什么，按行切片原样转写（没有手写就给空数组），不要预先替学生合并或改写逻辑；' +
-  '被划掉/涂改的内容放进该题的 removed_marks，不要混入 steps。' +
+  '是否有学生手写由你判断：steps 只放该题下学生手写的内容，按行切片原样转写，没有手写就给空数组，不要编造步骤；' +
+  'steps 不要预先替学生合并或改写逻辑；被划掉/涂改的内容放进该题的 removed_marks，不要混入 steps。' +
   '保留原始写法，不要纠正错误、不要补全步骤。单题也输出长度为 1 的 questions 数组。' +
   '只输出一个 JSON 对象，禁止在 steps 里再嵌套 steps。' + JSON_ONLY
 
 const VISION_USER =
-  '按此 schema 输出：{"questions":[{"idx":1,"bbox":[x,y,w,h],"stem_text":"","question_type":"solution",' +
+  '按此 schema 输出：{"questions":[{"idx":1,"bbox":[x,y,w,h],"stem_text":"","stem_latex":"","question_type":"solution",' +
   '"options":[{"key":"A","text":""}],"steps":[{"idx":1,"text":"","latex":"","bbox":[x,y,w,h],"readable":true,"conf":0.8,' +
   '"status":"verified"}],"removed_marks":[{"idx":1,"reason":"crossed_out","text":"","bbox":[x,y,w,h]}]}]}。' +
   '公式用 LaTeX；看不清的步骤 readable=false、conf<0.4；没有选项/手写/涂改就给空数组。'
@@ -547,13 +510,4 @@ export async function liveFeynmanProbe(input: { payload: string; timeoutMs: numb
     .slice(0, 3)
   if (!probes.length) throw new ApiError(502, 'MODEL_BAD_OUTPUT', '追问生成结果为空')
   return { probes }
-}
-export async function liveOcrFallback(input: ImageInput): Promise<OcrOutput> {
-  const content = await completeForRole('ocr_fallback', [
-    { role: 'system', content: '你是试卷版面与公式 OCR 引擎。只识别印刷体题干与公式，不识别手写。只输出 JSON。无法辨认处把 conf 设为 0.3 以下，禁止猜测补全。' },
-    imageMessage(input, '输出 {"stem":[{"id":"b1","type":"stem","text":"","bbox":[x,y,w,h],"conf":0.9}],"formulas":[{"id":"f1","latex":"","bbox":[x,y,w,h],"conf":0.9}],"layout":{"regions":[]}}'),
-  ], 4000, input.timeoutMs, { signal: reqSignal() })
-  const parsed = structuredOcrOrNull(content)
-  if (!parsed) throw new ApiError(502, 'OCR_FALLBACK_EMPTY', '视觉兜底也未识别出题干')
-  return { ...parsed, fallback: 'glm' }
 }

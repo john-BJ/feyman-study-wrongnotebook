@@ -1,7 +1,7 @@
 {
   "name": "cuoti-feynman-mvp",
   "private": true,
-  "version": "0.9.5",
+  "version": "0.9.8",
   "type": "module",
   "description": "错题本 · rdfz.ai 互动课件集成版（宿主身份 + 课件运行时，无自建登录）",
   "workspaces": [
@@ -24,7 +24,6 @@
     "test:errors": "tsx scripts/qa-errors.ts",
     "fake:upstream": "tsx scripts/fake-upstream.ts",
     "test:v4": "tsx scripts/qa-v4.ts",
-    "test:ocr": "tsx scripts/verify-ocr.ts",
     "test:fixes": "tsx scripts/qa-fixes.ts",
     "test:review": "tsx scripts/qa-review.ts",
     "test:full": "tsx scripts/qa-full-loop.ts",
@@ -53,6 +52,7 @@
     "test:archive": "tsx scripts/qa-archive.ts",
     "test:api:gateway": "tsx scripts/qa-api-gateway.ts",
     "test:modes": "tsx scripts/qa-mode-switch.ts",
+    "test:v098": "tsx scripts/qa-v098-host.ts",
     "archive:prune": "tsx scripts/archive-prune.ts"
   },
   "devDependencies": {
