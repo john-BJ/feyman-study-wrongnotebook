@@ -14,7 +14,10 @@ function appVersionPlugin(): Plugin {
   }
 }
 
-const raw = process.env.BASE_PATH || '/'
+// rdfz.ai 托管构建由平台注入 NEXT_PUBLIC_BASE_PATH=/lesson-app/<lessonId>/；
+// 自动部署/自托管时退回 BASE_PATH。同步主库时不要把这一行简化为只读 BASE_PATH，
+// 否则平台构建出的 index.html 会引用 /assets/... 导致 /lesson-app/<id>/ 下资源 404 白屏。
+const raw = process.env.NEXT_PUBLIC_BASE_PATH || process.env.BASE_PATH || '/'
 const base = ('/' + raw.replace(/^\/+|\/+$/g, '') + '/').replace(/^\/\/$/, '/')
 const bp = base === '/' ? '' : base.replace(/\/$/, '')
 
