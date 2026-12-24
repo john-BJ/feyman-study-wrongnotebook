@@ -5,6 +5,7 @@ import { SAMPLES } from '../bank/samples'
 import { allQuestions, bankInfo } from '../bank/questions'
 import { bankQuestionsFresh, bankTopicCounts } from '../bank/loader'
 import { GRAPHS } from '../bank/graph'
+import { parseBankQuery, queryBank } from '../bank/query'
 import { gatewayMode } from '../gateway'
 import { asrConfigured } from '../model-providers'
 import { ERROR_LABELS } from '../types'
@@ -53,14 +54,18 @@ export default async function metaRoutes(app: FastifyInstance) {
     return graph
   })
   /**
-   * 题库列表（只含导入题库，不含站内演示题）。topic 过滤 + 可选分页（limit/offset）。
-   * 不传 limit 时保持旧行为：返回全量。
+   * 题库列表（只含导入题库，不含站内演示题）。
+   *
+   * 兼容旧参数：topic + 可选分页（limit/offset，不传 limit 返回全量）。
+   * V0.9.9 新增组合筛选（同一维度多选为 OR，不同维度为 AND）：
+   *   grade=高一 / book=必修一 / difficulty=1,2 / kp=知识点A,知识点B（也接受重复 query 参数）
+   * 返回体新增 facets（各维度计数 + 按章节分组的知识点层级），原有 total/items/topics/bank 字段不变。
    */
   app.get('/api/bank/questions', async req => {
     const q = (req.query as any) ?? {}
-    const topic = typeof q.topic === 'string' && q.topic ? q.topic : undefined
     const all = bankQuestionsFresh()
-    const filtered = topic ? all.filter((x) => x.topic === topic) : all
+    const parsed = parseBankQuery(q)
+    const { filtered, topics, facets } = queryBank(all, parsed)
     const total = filtered.length
     const rawLimit = Number(q.limit)
     const rawOffset = Number(q.offset)
@@ -73,8 +78,9 @@ export default async function metaRoutes(app: FastifyInstance) {
       offset,
       limit: hasPaging ? limit : total,
       items,
-      // 专题分布，前端筛选器直接用，避免二次请求
-      topics: bankTopicCounts(),
+      // 专题分布（已应用除专题外的其他筛选条件），前端筛选器直接用，避免二次请求
+      topics,
+      facets,
       bank: { ok: bankInfo().ok, count: bankInfo().count, loaded_at: bankInfo().loaded_at },
     }
   })

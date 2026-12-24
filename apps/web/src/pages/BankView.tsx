@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { MathText, RichText, Tex } from '../components/Tex'
 import { Badge, Banner, EmptyState, PanelHead, Spinner } from '../components/ui'
-import type { Question, SubjectGraph } from '../lib/types'
+import type { BankFacets, Question, SubjectGraph } from '../lib/types'
 
 type Tab = 'math' | 'physics' | 'bank'
 
@@ -25,6 +25,7 @@ const TOPIC_LABEL: Record<string, string> = {
   'solid-geometry': '立体几何',
 }
 const TOPIC_ORDER = Object.keys(TOPIC_LABEL)
+const DIFFICULTY_LABEL: Record<number, string> = { 1: '★', 2: '★★', 3: '★★★' }
 const PAGE_SIZE = 12
 
 export function BankView() {
@@ -33,6 +34,15 @@ export function BankView() {
   const [questions, setQuestions] = useState<Question[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [topic, setTopic] = useState<string>('all')
+  // V0.9.9 组合筛选：年级 / 册次 / 难度（多选）/ 知识点（多选）
+  const [grade, setGrade] = useState<string>('all')
+  const [book, setBook] = useState<string>('all')
+  const [difficulties, setDifficulties] = useState<number[]>([])
+  const [kps, setKps] = useState<string[]>([])
+  const [kpOpen, setKpOpen] = useState(false)
+  const [kpQuery, setKpQuery] = useState('')
+  const [facets, setFacets] = useState<BankFacets | null>(null)
+  const [bankCount, setBankCount] = useState(0)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [topics, setTopics] = useState<Record<string, number>>({})
@@ -41,7 +51,17 @@ export function BankView() {
   const filtersRef = useRef<HTMLDivElement>(null)
   const firstScroll = useRef(true)
 
-  // 翻页或换专题后把视野带回列表顶部，别停在页脚看不到新题
+  const diffKey = difficulties.join(',')
+  const kpKey = kps.join('\u0001')
+  const hasFilters = topic !== 'all' || grade !== 'all' || book !== 'all' || difficulties.length > 0 || kps.length > 0
+  const activeCount =
+    (topic !== 'all' ? 1 : 0) +
+    (grade !== 'all' ? 1 : 0) +
+    (book !== 'all' ? 1 : 0) +
+    (difficulties.length > 0 ? 1 : 0) +
+    (kps.length > 0 ? 1 : 0)
+
+  // 翻页或筛选变化后把视野带回列表顶部，别停在页脚看不到新题
   useEffect(() => {
     if (tab !== 'bank') return
     if (firstScroll.current) {
@@ -49,7 +69,7 @@ export function BankView() {
       return
     }
     anchorRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, [tab, topic, page])
+  }, [tab, topic, grade, book, diffKey, kpKey, page])
 
   // 选中的专题标签可能落在横向滚动区外，滚动到中间让当前筛选可见
   useEffect(() => {
@@ -82,26 +102,76 @@ export function BankView() {
     let alive = true
     setLoading(true)
     api
-      .questions({ topic: topic === 'all' ? undefined : topic, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
+      .questions({
+        topic: topic === 'all' ? undefined : topic,
+        grade: grade === 'all' ? undefined : grade,
+        book: book === 'all' ? undefined : book,
+        difficulty: difficulties.length ? difficulties : undefined,
+        kp: kps.length ? kps : undefined,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
+      })
       .then((r) => {
         if (!alive) return
         setQuestions(r.items)
         setTotal(r.total)
         if (r.topics) setTopics(r.topics)
+        if (r.facets) setFacets(r.facets)
+        if (r.bank?.count != null) setBankCount(r.bank.count)
         setBankMeta((prev) => prev ?? { ok: true, count: r.total, loaded_at: null })
       })
-      .catch(() => alive && setQuestions([]))
+      .catch(() => {
+        if (!alive) return
+        setQuestions([])
+        setTotal(0)
+      })
       .finally(() => alive && setLoading(false))
     return () => {
       alive = false
     }
-  }, [tab, topic, page])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, topic, grade, book, diffKey, kpKey, page])
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const switchTopic = (t: string) => {
     setTopic(t)
     setPage(1)
   }
+  const switchGrade = (g: string) => {
+    setGrade(g)
+    setPage(1)
+  }
+  const switchBook = (b: string) => {
+    setBook(b)
+    setPage(1)
+  }
+  const toggleDifficulty = (d: number) => {
+    setDifficulties((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort((a, b) => a - b)))
+    setPage(1)
+  }
+  const toggleKp = (name: string) => {
+    setKps((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]))
+    setPage(1)
+  }
+  const clearFilters = () => {
+    setTopic('all')
+    setGrade('all')
+    setBook('all')
+    setDifficulties([])
+    setKps([])
+    setKpQuery('')
+    setKpOpen(false)
+    setPage(1)
+  }
+
+  const queryText = kpQuery.trim().toLowerCase()
+  const kpGroups = (facets?.kp_groups ?? [])
+    .map((g) => {
+      const chapterHit = queryText && g.chapter.toLowerCase().includes(queryText)
+      const items = !queryText || chapterHit ? g.items : g.items.filter((it) => it.name.toLowerCase().includes(queryText))
+      return { ...g, items }
+    })
+    .filter((g) => g.items.length > 0)
 
   return (
     <div className="panel">
@@ -177,11 +247,12 @@ export function BankView() {
 
       {tab === 'bank' && (
         <>
-          {/* 翻页/换专题后把视野拉回这里：既能看到当前筛选，也能看到新一页的第一题 */}
+          {/* 翻页/换筛选后把视野拉回这里：既能看到当前筛选，也能看到新一页的第一题 */}
           <div ref={anchorRef}>
             <Banner tone="info">
               共 {total} 道题
-              {topic !== 'all' ? `（${TOPIC_LABEL[topic] ?? topic} ${topics[topic] ?? 0} 道）` : ''}，
+              {hasFilters ? `（筛选自 ${bankCount || total} 道题库）` : ''}
+              {topic !== 'all' ? ` · ${TOPIC_LABEL[topic] ?? topic} ${topics[topic] ?? 0} 道` : ''}，
               带标准解节点、易错标签与解析；题库内容只作溯源印证。
               {bankMeta && !bankMeta.ok && ' 题库文件当前未成功加载，请检查 BANK_FILE。'}
             </Banner>
@@ -196,6 +267,148 @@ export function BankView() {
                   {TOPIC_LABEL[t]} <span className="num">{topics[t]}</span>
                 </button>
               ))}
+            </div>
+
+            {/* V0.9.9 组合筛选：年级 / 册次 / 难度 / 知识点层级 */}
+            <div className="bank-filter-box">
+              <div className="bank-filter-head">
+                <span className="hint">
+                  {hasFilters ? `已启用 ${activeCount} 项筛选` : '可按年级、册次、难度与知识点组合筛选'}
+                </span>
+                {hasFilters && (
+                  <button className="btn btn-ghost btn-sm" id="bank-clear-filters" onClick={clearFilters}>
+                    清空筛选
+                  </button>
+                )}
+              </div>
+
+              {facets && (
+                <>
+                  <div className="bank-filter-row">
+                    <span className="filter-label">年级</span>
+                    <div className="bank-filters">
+                      <button className="chip" aria-pressed={grade === 'all'} onClick={() => switchGrade('all')}>
+                        全部
+                      </button>
+                      {facets.grades
+                        .filter((g) => g.count > 0)
+                        .map((g) => (
+                          <button key={g.key} className="chip" aria-pressed={grade === g.key} onClick={() => switchGrade(g.key)}>
+                            {g.key} <span className="num">{g.count}</span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div className="bank-filter-row">
+                    <span className="filter-label">册次</span>
+                    <div className="bank-filters">
+                      <button className="chip" aria-pressed={book === 'all'} onClick={() => switchBook('all')}>
+                        全部
+                      </button>
+                      {facets.books
+                        .filter((b) => b.count > 0)
+                        .map((b) => (
+                          <button key={b.key} className="chip" aria-pressed={book === b.key} onClick={() => switchBook(b.key)}>
+                            {b.key} <span className="num">{b.count}</span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div className="bank-filter-row">
+                    <span className="filter-label">难度</span>
+                    <div className="bank-filters">
+                      <button className="chip" aria-pressed={difficulties.length === 0} onClick={() => { setDifficulties([]); setPage(1) }}>
+                        全部
+                      </button>
+                      {facets.difficulties.map((d) => (
+                        <button
+                          key={d.key}
+                          className="chip"
+                          aria-pressed={difficulties.includes(d.key)}
+                          onClick={() => toggleDifficulty(d.key)}
+                        >
+                          {DIFFICULTY_LABEL[d.key] ?? d.key} <span className="num">{d.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bank-filter-row bank-filter-kp">
+                    <span className="filter-label">知识点</span>
+                    <div className="kp-picked">
+                      <button
+                        className="chip"
+                        aria-expanded={kpOpen}
+                        aria-pressed={kpOpen || kps.length > 0}
+                        onClick={() => setKpOpen((v) => !v)}
+                      >
+                        {kpOpen ? '收起知识点' : '选择知识点'}
+                        <span className="num">{kps.length > 0 ? `已选 ${kps.length}` : '多选'}</span>
+                      </button>
+                      {kps.map((k) => (
+                        <button
+                          key={k}
+                          className="chip chip-selected"
+                          title={`移除知识点：${k}`}
+                          aria-label={`移除知识点 ${k}`}
+                          onClick={() => toggleKp(k)}
+                        >
+                          {k} <span aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {kpOpen && (
+                    <div className="kp-panel" role="region" aria-label="知识点筛选">
+                      <div className="kp-panel-head">
+                        <input
+                          className="field kp-search"
+                          type="search"
+                          placeholder="搜索知识点或章节…"
+                          aria-label="搜索知识点"
+                          value={kpQuery}
+                          onChange={(e) => setKpQuery(e.target.value)}
+                        />
+                        <span className="hint">同维度多选为「任一匹配」，不同维度需同时满足</span>
+                        {kps.length > 0 && (
+                          <button className="btn btn-ghost btn-sm" onClick={() => { setKps([]); setPage(1) }}>
+                            清空知识点
+                          </button>
+                        )}
+                      </div>
+                      {kpGroups.length === 0 && <div className="hint kp-empty">没有匹配的知识点</div>}
+                      <div className="kp-groups">
+                        {kpGroups.map((g) => (
+                          <details key={g.chapter} className="kp-group" open={queryText ? true : undefined}>
+                            <summary>
+                              <span>{g.chapter}</span>
+                              <span className="book">{g.book}</span>
+                              <span className="hint">{g.items.length} 个知识点</span>
+                            </summary>
+                            <div className="kp-items">
+                              {g.items.map((item) => (
+                                <label key={item.name} className="kp-item">
+                                  <input
+                                    type="checkbox"
+                                    checked={kps.includes(item.name)}
+                                    onChange={() => toggleKp(item.name)}
+                                    aria-label={`知识点 ${item.name}`}
+                                  />
+                                  <span>{item.name}</span>
+                                  <span className="num">{item.count}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </details>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
 
@@ -255,7 +468,19 @@ export function BankView() {
             ))}
           </div>
 
-          {!questions?.length && !loading && <EmptyState title="该专题暂无题目" />}
+          {!questions?.length && !loading && (
+            <div className="bank-empty">
+              <EmptyState
+                title={hasFilters ? '没有符合当前筛选条件的题目' : '题库暂无题目'}
+                desc={hasFilters ? '可放宽年级、册次、难度或知识点条件，或清空筛选查看全部题目。' : undefined}
+              />
+              {hasFilters && (
+                <button className="btn btn-ghost btn-sm" onClick={clearFilters}>
+                  清空筛选
+                </button>
+              )}
+            </div>
+          )}
 
           {total > PAGE_SIZE && (
             <div className="pager">
@@ -279,4 +504,3 @@ export function BankView() {
     </div>
   )
 }
-

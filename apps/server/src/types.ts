@@ -414,6 +414,9 @@ export interface Question {
   schema_version?: string
   /** 题库导入：弃用标记（不物理删除） */
   status?: 'active' | 'archived'
+  /** V0.9.9：题库筛选派生字段（缺省由 chapter 推断，仅运行时注入，不写回题库文件） */
+  grade?: string
+  book?: string
 }
 
 /** 题库规范 v1.1 §4.4：一个 topic 对应讲义一个连续单元 */

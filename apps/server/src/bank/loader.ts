@@ -5,6 +5,7 @@ import { env } from '../env'
 import { logger } from '../lib/logger'
 import { normalize } from '../lib/similarity'
 import type { ErrorLabel, Question, Topic } from '../types'
+import { bookOfChapter, gradeOfBook } from './taxonomy'
 
 /**
  * 题库加载器：把 BANK_FILE（JSON 数组或 { items: [...] }）读成 Question[]。
@@ -83,6 +84,10 @@ function normalizeFigureUrl(url: string): string {
 export function normalizeQuestion(input: Question, warnings: string[]): Question {
   const q = { ...input }
   const qid = q.question_id
+
+  // V0.9.9 筛选字段：不写回题库文件，按 chapter 派生；题目自带 grade/book 时以自带为准
+  q.book = String(q.book ?? '').trim() || bookOfChapter(q.chapter)
+  q.grade = String(q.grade ?? '').trim() || gradeOfBook(q.book)
 
   q.figures = (q.figures ?? []).map((f) => ({ ...f, url: normalizeFigureUrl(f.url) }))
 

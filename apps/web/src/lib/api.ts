@@ -1,4 +1,4 @@
-import type { ConfirmedSolution, ConfirmedStep, EditLog, GradeResult, LocateResult, Meta, Question, RecognizeResult, SubjectGraph, TaskState } from './types'
+import type { BankFacets, ConfirmedSolution, ConfirmedStep, EditLog, GradeResult, LocateResult, Meta, Question, RecognizeResult, SubjectGraph, TaskState } from './types'
 import { identitySignal, identityVersion, invalidateIdentity, lessonUrl, requestPlatformLogin, subscribeIdentity } from './identity'
 import { withInstanceRetry } from './transient'
 
@@ -259,15 +259,35 @@ export const api = {
       { method: 'PATCH', body: JSON.stringify({ wrong_steps }) },
     ),
   graph: (subject: 'math' | 'physics') => request<SubjectGraph>(`/bank/graph?subject=${subject}`),
-  questions: (params: { topic?: string; limit?: number; offset?: number } = {}) => {
+  questions: (
+    params: {
+      topic?: string
+      grade?: string
+      book?: string
+      difficulty?: number[]
+      kp?: string[]
+      limit?: number
+      offset?: number
+    } = {},
+  ) => {
     const qs = new URLSearchParams()
     if (params.topic) qs.set('topic', params.topic)
+    if (params.grade) qs.set('grade', params.grade)
+    if (params.book) qs.set('book', params.book)
+    if (params.difficulty?.length) qs.set('difficulty', params.difficulty.join(','))
+    for (const k of params.kp ?? []) qs.append('kp', k)
     if (params.limit) qs.set('limit', String(params.limit))
     if (params.offset) qs.set('offset', String(params.offset))
     const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<{ total: number; offset: number; limit: number; items: Question[]; topics?: Record<string, number> }>(
-      `/bank/questions${suffix}`,
-    )
+    return request<{
+      total: number
+      offset: number
+      limit: number
+      items: Question[]
+      topics?: Record<string, number>
+      facets?: BankFacets
+      bank?: { ok: boolean; count: number; loaded_at: string | null }
+    }>(`/bank/questions${suffix}`)
   },
   records: (params: { labels?: string[]; overall?: string } = {}) => {
     const query = new URLSearchParams()

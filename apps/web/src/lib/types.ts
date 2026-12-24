@@ -447,6 +447,9 @@ export interface Question {
   figures?: { url: string; alt: string; caption?: string }[]
   analysis?: string
   question_type?: string
+  /** V0.9.9：题库筛选派生字段（服务端按 chapter 推断） */
+  grade?: string
+  book?: string
 }
 
 export interface GraphChapter {
@@ -456,6 +459,18 @@ export interface GraphChapter {
   formulas: string[]
   methods: string[]
   traps: string[]
+}
+
+/** V0.9.9：题库筛选分面 */
+export interface BankFacetItem {
+  key: string
+  count: number
+}
+export interface BankFacets {
+  grades: BankFacetItem[]
+  books: BankFacetItem[]
+  difficulties: { key: number; count: number }[]
+  kp_groups: { chapter: string; book: string; items: { name: string; count: number }[] }[]
 }
 
 export interface SubjectGraph {
