@@ -20,6 +20,12 @@ function envSec(name: string, fallback: number): number {
   const value = Number(process.env[name])
   return Number.isFinite(value) && value > 0 ? value : fallback
 }
+export type ReasoningEffort = 'low' | 'high' | 'max'
+/** 视觉思考档位解析（V0.9.9）：只认 low/high/max，其余回落默认 low */
+export function visionEffort(raw: string | undefined, fallback: ReasoningEffort = 'low'): ReasoningEffort {
+  const v = String(raw ?? '').trim().toLowerCase()
+  return v === 'low' || v === 'high' || v === 'max' ? v : fallback
+}
 const isRdfzHosted = Boolean(envStr('RDFZ_APPLICATION_TOKEN'))
 /** 兼容旧开关：MODEL_MODE 优先；DIRECT_MODELS=0/1 次之；rdfz.ai 托管环境默认 platform */
 function resolveModelMode(): 'auto' | 'direct' | 'platform' {
@@ -79,6 +85,12 @@ export const env = {
   ocrTimeoutSec: envSec('OCR_TIMEOUT_SEC', 150),
   /** 视觉单次超时：网页题目识别唯一通道（V0.9.8 起单通道视觉大模型，无 OCR 模型/通道） */
   visionTimeoutSec: envSec('VISION_TIMEOUT_SEC', 150),
+  /**
+   * 视觉思考档位（V0.9.9）：智谱 GLM-5.3-Flash 始终思考（不支持 disabled），不传 reasoning_effort 时默认 max——
+   * 实拍整页图（整页印刷题干 + 多行手写）会把 8000 max_tokens 全耗在 reasoning 上（content 为空、110s+）。
+   * 识别只做按 schema 的逐字转写，默认 low；可用 VISION_REASONING_EFFORT=low|high|max 覆盖。
+   */
+  visionReasoningEffort: visionEffort(envStr('VISION_REASONING_EFFORT'), 'low'),
   /** 直连模型总开关：等价于 modelMode !== 'platform'（保留给旧代码引用） */
   directModels: modelMode !== 'platform',
   /** 模型模式：auto（有直连走直连，否则/失败回退平台）| direct（只走直连）| platform（只走平台模型） */

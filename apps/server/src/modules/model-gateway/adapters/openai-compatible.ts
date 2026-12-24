@@ -1,4 +1,5 @@
 import { ApiError } from '../../../lib/errors'
+import { env } from '../../../env'
 import type { ChatResult, ChatRole, ModelMessage, ProviderTarget, StreamChunk, TokenUsage } from '../types'
 
 /** 上游错误体里提取可用信息（截断 200 字符，绝不带 key） */
@@ -113,6 +114,10 @@ export async function chatOnce(
         model: target.model,
         temperature: opts.temperature ?? 0,
         max_tokens: chatBudget(target, role, opts.maxTokens),
+        // V0.9.9：GLM-5.3-Flash 始终思考（不支持 disabled）且默认 reasoning_effort=max——实拍整页图会把 8000
+        // max_tokens 全耗在 reasoning 上（content 为空、110s+ → 扣子 80s MODEL_TIMEOUT）。视觉识别只按 schema
+        // 逐字转写，固定走低档位（默认 low，VISION_REASONING_EFFORT 可覆盖 low|high|max）。
+        ...(target.provider === 'zhipu' && role === 'vision' ? { reasoning_effort: env.visionReasoningEffort } : {}),
         messages: toOpenAiMessages(messages),
       }),
       signal: t.signal,

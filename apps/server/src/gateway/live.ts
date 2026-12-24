@@ -67,8 +67,21 @@ function balanceJson(src: string): string {
 }
 
 /**
- * 宿主模型的输出格式不稳定（围栏、前后缀说明、被 max_tokens 截断），
- * 这里依次尝试：纯 JSON 片段 → 从首个 { 起做截断修复 → 整段截断修复。
+ * 常见畸形修复（V0.9.9，GLM-5.3-Flash low 档实测约 3/4 次命中同一类笔误）：
+ * 当手写步骤文本以 `>` 开头时，模型会把 `"text": "> 2-…"` 写成 `"text"> 2-…"`（键名后的英文冒号+引号被吞掉）。
+ * 这里把 `"key"> …` 还原成 `"key": "> …`（原本合法的 JSON 键名后必有冒号，不会命中该模式）。
+ * 另修掉对象/数组末尾的多余逗号。只在严格 JSON.parse 失败后作为兜底候选，不改变合法输出的解析结果。
+ */
+export function repairModelJson(src: string): string {
+  return src
+    // 只吃「键名 + 可选空白 + >」这部分，> 后面的内容（含 > 后紧跟的空格与文本）原样留给字符串值
+    .replace(/"([A-Za-z_][A-Za-z0-9_]*)"\s*>(?!")/g, (_m, key: string) => `"${key}": ">`)
+    .replace(/,\s*([}\]])/g, '$1')
+}
+
+/**
+ * 宿主模型的输出格式不稳定（围栏、前后缀说明、被 max_tokens 截断、low 档的 `"text">` 笔误），
+ * 这里依次尝试：纯 JSON 片段 → 畸形修复 → 从首个 { 起做截断修复 → 整段截断修复。
  */
 function parseJsonObject(text: string): any {
   const raw = String(text ?? '')
@@ -77,10 +90,15 @@ function parseJsonObject(text: string): any {
     .trim()
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
+  const slice = start >= 0 && end > start ? raw.slice(start, end + 1) : ''
+  const balanced = start >= 0 ? balanceJson(raw.slice(start)) : ''
   const candidates = [
-    start >= 0 && end > start ? raw.slice(start, end + 1) : '',
-    start >= 0 ? balanceJson(raw.slice(start)) : '',
+    slice,
+    repairModelJson(slice),
+    balanced,
+    repairModelJson(balanced),
     balanceJson(raw),
+    repairModelJson(balanceJson(raw)),
   ].filter(Boolean)
   for (const candidate of candidates) {
     try { return JSON.parse(candidate) } catch { /* 试下一个 */ }
@@ -206,6 +224,7 @@ const VISION_SYSTEM =
   '是否有学生手写由你判断：steps 只放该题下学生手写的内容，按行切片原样转写，没有手写就给空数组，不要编造步骤；' +
   'steps 不要预先替学生合并或改写逻辑；被划掉/涂改的内容放进该题的 removed_marks，不要混入 steps。' +
   '保留原始写法，不要纠正错误、不要补全步骤。单题也输出长度为 1 的 questions 数组。' +
+  'JSON 语法必须严格合法：每个键名后紧跟英文冒号，每个字符串值（含以 > < = 等符号开头的手写文本）都必须用英文双引号完整包裹。' +
   '只输出一个 JSON 对象，禁止在 steps 里再嵌套 steps。' + JSON_ONLY
 
 const VISION_USER =
