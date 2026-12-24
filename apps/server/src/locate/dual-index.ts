@@ -448,9 +448,21 @@ export function getDualStatus(): DualStatus {
   }
 }
 
+/** 向量路不可用的原因归类（V0.9.11）：hosted_disabled 属托管策略性关闭，不是运行时故障 */
+export type VectorUnavailableCode =
+  | 'hosted_disabled'
+  | 'not_configured'
+  | 'building'
+  | 'index_error'
+  | 'cooldown'
+  | 'embed_error'
+  | 'empty_index'
+  | 'empty_stem'
+
 export interface DualSearchResult {
   ok: boolean
   reason?: string
+  code?: VectorUnavailableCode
   model?: string
   hits?: VectorHit[]
 }
@@ -458,31 +470,37 @@ export interface DualSearchResult {
 /** V 路查询：未就绪 / 失败 / 冷却中均返回 ok:false + 原因，调用方按降级单路处理 */
 export async function dualIndexSearch(input: { queryText: string; topK?: number }): Promise<DualSearchResult> {
   const cfg = embeddingConfigState()
-  if (!cfg.configured) return { ok: false, reason: cfg.reason ?? '向量通道未启用' }
+  if (!cfg.configured) {
+    return {
+      ok: false,
+      code: env.dual.hostedDisabled ? 'hosted_disabled' : 'not_configured',
+      reason: cfg.reason ?? '向量通道未启用',
+    }
+  }
   if (!initialized) warmDualIndex()
-  if (state === 'disabled') return { ok: false, reason: lastError ?? '向量通道未启用' }
+  if (state === 'disabled') return { ok: false, code: 'not_configured', reason: lastError ?? '向量通道未启用' }
   if (state === 'configured' || state === 'building') {
     if (state === 'configured' && !building) void beginBuild()
-    return { ok: false, reason: '向量索引构建中' }
+    return { ok: false, code: 'building', reason: '向量索引构建中' }
   }
   if (state === 'error') {
     if (!building && Date.now() >= cooldownUntil) {
       void beginBuild()
-      return { ok: false, reason: '向量索引构建中' }
+      return { ok: false, code: 'building', reason: '向量索引构建中' }
     }
-    return { ok: false, reason: `向量检索不可用：${lastError ?? '索引不可用'}` }
+    return { ok: false, code: 'index_error', reason: `向量检索不可用：${lastError ?? '索引不可用'}` }
   }
   // state === 'ready'
   const bankDigest = computeBankDigest()
   if (bankDigest !== loadedBankDigest) {
     void beginBuild()
-    return { ok: false, reason: '向量索引构建中' }
+    return { ok: false, code: 'building', reason: '向量索引构建中' }
   }
   if (computeUserDigest() !== loadedUserDigest && !syncingUser) void syncUserPoolIndex()
   if (Date.now() < cooldownUntil) {
-    return { ok: false, reason: `向量检索暂时不可用（冷却中）：${lastError ?? '上游失败'}` }
+    return { ok: false, code: 'cooldown', reason: `向量检索暂时不可用（冷却中）：${lastError ?? '上游失败'}` }
   }
-  if (!vectors.length || dim <= 0) return { ok: false, reason: '向量索引为空' }
+  if (!vectors.length || dim <= 0) return { ok: false, code: 'empty_index', reason: '向量索引为空' }
   let qVec: number[]
   try {
     const arr = await embedTexts([String(input.queryText ?? '').slice(0, 2000)])
@@ -491,12 +509,12 @@ export async function dualIndexSearch(input: { queryText: string; topK?: number 
     const msg = e instanceof Error ? e.message : String(e)
     lastError = msg
     cooldownUntil = Date.now() + FAIL_COOLDOWN_MS
-    return { ok: false, reason: `向量检索调用失败：${msg.slice(0, 100)}` }
+    return { ok: false, code: 'embed_error', reason: `向量检索调用失败：${msg.slice(0, 100)}` }
   }
   if (!qVec.length || qVec.length !== dim) {
     lastError = '向量维度不一致'
     cooldownUntil = Date.now() + FAIL_COOLDOWN_MS
-    return { ok: false, reason: `向量检索调用失败：${lastError}` }
+    return { ok: false, code: 'embed_error', reason: `向量检索调用失败：${lastError}` }
   }
   const query = toFloat32(qVec)
   const topK = Math.max(1, Math.min(20, input.topK ?? env.dual.embedding.vectorTopK))

@@ -25,6 +25,7 @@
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
+| `DUAL_HOSTED_ENABLED` | `0` | V0.9.11：托管/平台模式下显式开启向量路（`1` 才生效；仍需 `EMBEDDING_KEY` 且容器可出网） |
 | `DUAL_RETRIEVAL` | `auto` | `auto` 按可用条件启用；`off` 强制旧单路、不调用嵌入 |
 | `EMBEDDING_PROVIDER` | `siliconflow` | 仅实现 `siliconflow`；`none` 等同关闭 |
 | `EMBEDDING_BASE_URL` | 继承 `SILICONFLOW_BASE_URL` | 请求 `<base>/embeddings` |
@@ -52,6 +53,7 @@
 
 - 确认 → `/api/locate` 返回 `decision='needs_review'` 且有候选时，流程暂停在「定位候选确认」（`LocateChoiceCard`）：候选 Top3 展示题干摘要、文本分、向量分与综合分；「就是这道题（采用题库解）」调用 `POST /api/locate/choice` 后继续 `/api/grade`；「都不是，按模型解批改」直接继续 `/api/grade`。
 - 批改页「溯源与知识点」：展示定位方式（`exact/dual/fingerprint/manual/none`）、双路状态徽标、中文原因、两路 Top1 分数与模型名、决策标签；`degraded_single` 在命中/未命中都显示降级 Banner；旧快照缺字段时回退旧 `reason` 或「历史记录未保存双路明细」。
+- V0.9.11 降级分级：`dual_retrieval.reason_code` 区分原因（`hosted_disabled` / `not_configured` / `building` / `cooldown` / `index_error` / `embed_error` / `empty_index` / `empty_stem`）。`hosted_disabled` 属托管策略性关闭，不再每次批改顶部弹黄色告警，改为「溯源与知识点」折叠区里的中性说明；其余原因仍保留顶部降级告警。
 
 ## 5. 阈值校准记录
 
@@ -61,6 +63,6 @@
 
 ## rdfz.ai 托管环境差异（V0.9.5）
 
-- `env.ts` 的 `isRdfzHosted`（`RDFZ_APPLICATION_TOKEN` 存在）或 `modelMode === 'platform'` → `env.dual.hostedDisabled = true`：嵌入配置直接不可用，`embeddingConfigState().reason = 托管环境未启用向量通道`，`dual_status.vector_state = 'disabled'`，**不发任何出网嵌入请求、不启动索引预热**；定位保持 F 路原阈值并显式 `degraded_single`，`vector_score` 全为 `null`，不 500。
+- `env.ts` 的 `isRdfzHosted`（`RDFZ_APPLICATION_TOKEN` 存在）或 `modelMode === 'platform'` → `env.dual.hostedDisabled = true`（除非 `DUAL_HOSTED_ENABLED=1`，V0.9.11 新增的显式逃生阀，默认关闭）：嵌入配置直接不可用，`embeddingConfigState().reason = 托管环境未启用向量通道`，`dual_status.vector_state = 'disabled'`，**不发任何出网嵌入请求、不启动索引预热**；定位保持 F 路原阈值并显式 `degraded_single`（`reason_code='hosted_disabled'`），`vector_score` 全为 `null`，不 500。
 - 索引文件默认 `env.dataDir/index/dual-retrieval.json`（`DUAL_INDEX_FILE` 可覆盖），只读文件系统写失败只置 `error` 状态并降级；不假设索引一定存在、不新增必填 env、不给 `ModelRole` 加 embedding 角色、不拖红 `healthCheck()` 的 `live_ready`。
 - 验收：`pnpm run test:dual`（宿主模式断言 `vector_state=disabled`、无嵌入请求、定位/人工裁定接口不 500、纯函数判定矩阵）；宿主默认档案 owner = 宿主 student `user_id`，见 `docs/identity-provider.md`。

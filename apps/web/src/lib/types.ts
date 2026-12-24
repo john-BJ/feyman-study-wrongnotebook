@@ -151,6 +151,8 @@ export interface RecognizeResult {
     vision_conf_avg: number
     low_confidence: boolean
     warnings: string[]
+    /** V0.9.11：既没有题干也没有任何手写步骤（如误传标题图/表情包） */
+    no_question_detected?: boolean
     model_trace: { role: string; model: string; ms: number }[]
     prefetch?: PrefetchSnapshot
     /** T1：识别期知识标签快照（后台打标） */
@@ -327,6 +329,8 @@ export interface LocateResult {
     dual_retrieval: {
       enabled: boolean
       reason: string
+      /** V0.9.11：向量不可用原因归类（hosted_disabled 属托管策略性关闭，不是故障） */
+      reason_code?: string | null
       candidates: {
         source: string
         question_id: string

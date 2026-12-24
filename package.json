@@ -1,7 +1,7 @@
 {
   "name": "cuoti-feynman-mvp",
   "private": true,
-  "version": "0.9.9",
+  "version": "0.9.11",
   "type": "module",
   "description": "错题本 · rdfz.ai 互动课件集成版（宿主身份 + 课件运行时，无自建登录）",
   "workspaces": [

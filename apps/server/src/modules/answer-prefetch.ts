@@ -45,7 +45,10 @@ export function startPrefetch(taskId: string, stem: string, trace: CallTrace[] =
     snapshot: {
       status: trimmed ? 'running' : 'skipped',
       query_stem: trimmed.slice(0, 200),
-      official: trimmed ? { state: 'running', site: null, url: null, ms: 0, notice: null } : null,
+      // V0.9.11：空题干也给 official 快照（skipped + 原因），避免前端 official=null 掉进兜底文案
+      official: trimmed
+        ? { state: 'running', site: null, url: null, ms: 0, notice: null }
+        : { state: 'skipped', site: null, url: null, ms: 0, notice: '题干为空，未发起权威题源检索' },
       model: null,
     },
     officialHit: trimmed ? readOfficialCache(trimmed) : null,
@@ -65,7 +68,8 @@ export function startPrefetch(taskId: string, stem: string, trace: CallTrace[] =
       const hit = row.officialHit ?? (await lookupOfficialSolution(trimmed, trace))
       row.officialHit = hit
       row.snapshot.official = {
-        state: hit.found ? 'found' : 'miss',
+        // V0.9.11：配置关闭（enabled=false）不是「检索过但没找到」，按 skipped + notice 如实呈现
+        state: hit.found ? 'found' : hit.enabled === false ? 'skipped' : 'miss',
         site: hit.site_name,
         site_name: hit.site_name,
         priority: hit.priority ?? null,

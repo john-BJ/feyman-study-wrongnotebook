@@ -92,18 +92,27 @@ export function LedgerView({
     setPdfBusy(true)
     setPdfError(null)
     setPdfNotice(null)
+    // 点击手势里同步预开占位标签：稍后在标签内写入可打印页并自动弹打印对话框（另存为 PDF）
+    const printWindow = pdfFormat === 'html' ? window.open('about:blank', '_blank') : null
     try {
       const outcome = selected.length
-        ? await exportBundlePdf(selected)
-        : await exportFilteredPdf({ labels, days: 0, limit: PAGE_SIZE })
+        ? await exportBundlePdf(selected, { printWindow })
+        : await exportFilteredPdf({ labels, days: 0, limit: PAGE_SIZE }, { printWindow })
       setPdfNotice(
         outcome.degraded
-          ? '已生成可打印页（HTML），可在浏览器中打开并打印或另存为 PDF。'
+          ? outcome.printed
+            ? `已在新标签打开可打印页并弹出打印窗口（${outcome.record.scope_count} 题）：目标选「另存为 PDF」即可保存成 PDF。`
+            : '浏览器拦截了新标签：已改为下载可打印页（HTML），用浏览器打开后按 Ctrl+P → 另存为 PDF 即可。'
           : `已生成合订 PDF（${outcome.record.scope_count} 题${
               outcome.record.pages ? ` · ${outcome.record.pages} 页` : ''
             }），下载已开始。`,
       )
     } catch (e) {
+      try {
+        printWindow?.close()
+      } catch {
+        /* ignore */
+      }
       setPdfError(e instanceof Error ? e.message : '导出失败，请重试')
     } finally {
       setPdfBusy(false)
@@ -168,7 +177,7 @@ export function LedgerView({
 
       <div className="row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
         <span className="hint">
-          {selected.length ? `已选 ${selected.length} 题` : `勾选题目可合订成一份${pdfFormat === 'html' ? '可打印页' : ' PDF'}`}
+          {selected.length ? `已选 ${selected.length} 题` : `勾选题目可合订成一份${pdfFormat === 'html' ? ' PDF（打印另存）' : ' PDF'}`}
         </span>
         {selected.length > 0 && (
           <button className="btn btn-sm" onClick={() => setSelected([])}>
@@ -181,10 +190,10 @@ export function LedgerView({
             ? '生成中…'
             : selected.length
               ? pdfFormat === 'html'
-                ? `合订可打印页（HTML）（${selected.length} 题）`
+                ? `合订 PDF（打印另存）（${selected.length} 题）`
                 : `合订 PDF（${selected.length} 题）`
               : pdfFormat === 'html'
-                ? '按筛选导出可打印页（HTML）'
+                ? '按筛选导出 PDF（打印另存）'
                 : '按筛选导出 PDF'}
         </button>
       </div>

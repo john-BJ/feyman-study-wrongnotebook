@@ -2,11 +2,19 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.9-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.11-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.9**（复做模式改造：进入复做后先展示原题（照片/题干/知识点/上次错步，标准解隐藏），只拍这次的作答过程上传；范围确认、AI 再识别、步骤确认与判题全链路改为复做专属引导与文案，失败保留照片可重试。题库组合筛选：按年级 / 册次、难度多选、知识点多选与章节层级面板组合过滤，支持清空筛选、结果同步与空结果提示）
+**当前版本：V0.9.11**（确认页 LaTeX/步骤文字快捷符号与 `^`/`_` 自动补全、撤销栈与防误触返回；导出可打印页在新标签自动打印 → 另存为 PDF；《rdfz 站点异常排查报告-20261224》异常 A/B 修复：空识别结果告警与预取文案纠正、双路降级按 `reason_code` 分级）
+
+## V0.9.11 更新说明（2026-12-24）
+
+- **确认页快捷输入与防误触**：详情层两个输入框上方新增快捷符号条（`x²` `xⁿ` `xₙ` `√` `分数` `log` `≤` `≥` `≠` `×` `÷` `⇒` `∴` `π` +「更多符号」折叠），点按钮插入/包裹选区，公式框敲 `^` / `_` 自动补全 `^{}` / `_{}`；步骤编辑撤销栈（按钮 + `Ctrl+Z`/`⌘Z`，连续输入合并为一步）；「确认无误，进入批改」二次确认；批改中可「← 返回确认页修改」；确认页可「← 返回上一步（重拍/重选）」。
+- **导出打印适配（方向二）**：无 Chrome 渲染器（rdfz 托管）时归档为可打印 HTML —— 点击导出后在**新标签**打开可打印页并自动弹出打印对话框，目标选「另存为 PDF」即可保存 PDF（点击手势里同步预开占位标签防弹窗拦截；被拦截则回退下载 HTML）。涉及 `lib/pdf.ts`、`lib/api.ts#pdfBlob`、`GradeView`、`LedgerView`、`LedgerDetailView`。
+- **异常 A（空识别结果与预取文案）**：`/api/recognize` 对「无题干且无步骤」给出告警并写 `meta.no_question_detected`，空题干不再发起预取；`answer-prefetch` 空题干/官方未启用写 `skipped` + `notice`（不再误记 `miss`）；确认页按 `skipped/miss/disabled` 正确显示文案并给出空结果引导；`canConfirm` 与 `/api/solutions/confirm` 要求有内容（`EMPTY_CONFIRMATION`）；视觉提示词补充反色/黑底截图与「无题目时不编造」说明。
+- **异常 B（双路降级分级）**：`dual_retrieval.reason_code` 区分 `hosted_disabled / not_configured / building / cooldown / index_error / embed_error / empty_index / empty_stem`；托管策略性关闭不再每次批改顶部弹黄条（改为「溯源与知识点」折叠区中性说明）；新增托管显式开启逃生阀 `DUAL_HOSTED_ENABLED=1`（默认 0）。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.11`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.11]`。
 
 > 本版新增能力：多题识别、AI 步骤切分与逐步判分、知识标签、选择题/填空题直接解析、权威题源与同类题推荐（联网项在托管环境默认关闭）、公式降级与费曼页原题/复做拍照；详见 [CHANGELOG.md](CHANGELOG.md) 的 `[0.6.0]` 条目。
 

@@ -240,27 +240,59 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
             <strong>确认之前，识别结果不生效。</strong>
           </Banner>
 
-          {state.prefetch && (
-            <Banner tone={state.prefetch.official?.state === 'found' ? 'ok' : 'info'}>
-              识别期已在后台查权威题库：
-              {state.prefetch.official?.state === 'found'
-                ? `已找到该题官方解答（${state.prefetch.official.site_name ?? state.prefetch.official.site ?? '权威题源'}），批改将以官方解答为准`
-                : state.prefetch.official?.state === 'running'
-                  ? '正在按优先级检索权威题库（学科网 / 菁优网 / 组卷网等）…'
-                  : state.prefetch.official?.state === 'miss'
-                    ? '未检索到同题官方解答，批改将用另一路 AI 生成的解答'
-                    : state.prefetch.official?.state === 'failed'
-                      ? '官方题源检索失败（不影响批改）'
-                      : '官方题源检索未启用'}
-              {state.prefetch.model?.state === 'ready' ? '；模型解答已并行算好' : ''}
-            </Banner>
-          )}
+          {state.prefetch && (() => {
+            const official = state.prefetch.official
+            const prefetchSkipped = state.prefetch.status === 'skipped' || !state.prefetch.query_stem
+            return (
+              <Banner
+                tone={
+                  official?.state === 'found'
+                    ? 'ok'
+                    : prefetchSkipped || official?.state === 'miss' || official?.state === 'failed'
+                      ? 'warn'
+                      : 'info'
+                }
+              >
+                {prefetchSkipped ? (
+                  '未识别到题干，未发起权威题库检索；请先补录题干或重新上传清晰的题目照片。'
+                ) : (
+                  <>
+                    识别期已在后台查权威题库：
+                    {official?.state === 'found'
+                      ? `已找到该题官方解答（${official.site_name ?? official.site ?? '权威题源'}），批改将以官方解答为准`
+                      : official?.state === 'running'
+                        ? '正在按优先级检索权威题库（学科网 / 菁优网 / 组卷网等）…'
+                        : official?.state === 'skipped'
+                          ? official.notice || '官方题源检索未启用（OFFICIAL_SOLUTION=0 或 OFFICIAL_PROVIDER=none）'
+                          : official?.state === 'miss'
+                            ? '未检索到同题官方解答，批改将用另一路 AI 生成的解答'
+                            : official?.state === 'failed'
+                              ? '官方题源检索失败（不影响批改）'
+                              : '官方题源检索未启用'}
+                  </>
+                )}
+                {state.prefetch.model?.state === 'ready' ? '；模型解答已并行算好' : ''}
+              </Banner>
+            )
+          })()}
 
           {state.recognition?.meta.warnings.map((w, i) => (
             <Banner key={i} tone="warn">
               {w}
             </Banner>
           ))}
+
+          {state.steps.length === 0 && !state.stemDraft.trim() && (
+            <Banner tone="warn">
+              没有识别到题目？请确认上传的是完整清晰的题目照片（避免黑底标题图、反光或过度模糊）：
+              <div className="row" style={{ marginTop: 6, gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-sm" onClick={goBackToUpload}>
+                  ← 重新上传照片
+                </button>
+                <span className="hint">或在下方手工补录题干、点「＋ 补充一步」后再确认。</span>
+              </div>
+            </Banner>
+          )}
 
           <div>
             <div className="field-label">题干（可修正）</div>

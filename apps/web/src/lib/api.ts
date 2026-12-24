@@ -362,11 +362,11 @@ export const api = {
     request<PdfRecordView>(`/pdf/${encodeURIComponent(pdfId)}/retry`, { method: 'POST', body: '{}' }),
 
   /**
-   * 下载归档文件：必须走 fetch + blob。
+   * 取回归档文件原始内容（PDF 或可打印 HTML 的 blob）。
    * 本仓库的身份由宿主以同源 Cookie / 请求上下文提供，`<a href>` 直接跳转不会带上必要的同源凭证，
-   * 且无法复用身份变化（切账号）的中断逻辑。
+   * 且无法复用身份变化（切账号）的中断逻辑，所以统一走 fetch + blob。
    */
-  async pdfDownload(pdfId: string, filename: string): Promise<void> {
+  async pdfBlob(pdfId: string): Promise<Blob> {
     const epoch = identityVersion()
     const signal = identitySignal()
     const response = await fetch(lessonUrl(`api/pdf/${encodeURIComponent(pdfId)}`), {
@@ -378,7 +378,12 @@ export const api = {
     signal.throwIfAborted()
     if (epoch !== identityVersion()) throw new ApiError(409, 'IDENTITY_CHANGED', '身份已变化，请重新操作')
     if (!response.ok) throw await parseError(response)
-    const blob = await response.blob()
+    return response.blob()
+  },
+
+  /** 下载归档文件到本地文件 */
+  async pdfDownload(pdfId: string, filename: string): Promise<void> {
+    const blob = await api.pdfBlob(pdfId)
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url

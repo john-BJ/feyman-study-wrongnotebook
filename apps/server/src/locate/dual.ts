@@ -52,6 +52,8 @@ export interface DualDecisionResult {
   candidates: DualCandidate[]
   channels: DualChannels
   reason: string
+  /** V0.9.11：向量路不可用的原因归类（仅 degraded_single 时有值；hosted_disabled 属托管策略而非故障） */
+  reason_code?: string | null
   scores: {
     fingerprint_top1: number | null
     fingerprint_top2: number | null
@@ -151,6 +153,8 @@ export interface DualDecideInput {
   /** 向量路是否可用；false 时走降级单路 */
   vectorAvailable: boolean
   vectorUnavailableReason?: string
+  /** V0.9.11：向量不可用的原因归类（hosted_disabled / not_configured / building / cooldown / index_error / embed_error / empty_index / empty_stem） */
+  vectorUnavailableCode?: string
   highScore?: number
   locateMargin?: number
   vectorThreshold?: number
@@ -185,6 +189,7 @@ export function decideDual(input: DualDecideInput): DualDecisionResult {
         agree: false,
       },
       reason,
+      reason_code: input.vectorUnavailableCode ?? null,
       scores: { fingerprint_top1: fTop1, fingerprint_top2: fTop2, vector_top1: null, vector_top2: null },
     }
   }

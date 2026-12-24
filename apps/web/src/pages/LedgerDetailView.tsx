@@ -49,7 +49,7 @@ export function LedgerDetailView({
   const [pdfNotice, setPdfNotice] = useState<string | null>(null)
   const [pdfError, setPdfError] = useState<string | null>(null)
   const [pdfFormat, setPdfFormat] = useState<'pdf' | 'html' | null>(null)
-  const pdfLabel = pdfFormat === 'html' ? '导出可打印页（HTML）' : '导出 PDF'
+  const pdfLabel = pdfFormat === 'html' ? '导出 PDF（打印另存）' : '导出 PDF'
 
   useEffect(() => {
     let alive = true
@@ -103,14 +103,23 @@ export function LedgerDetailView({
     setPdfBusy(true)
     setPdfError(null)
     setPdfNotice(null)
+    // 在点击手势里同步预开占位标签：稍后写入可打印页并自动弹打印对话框（另存为 PDF）
+    const printWindow = pdfFormat === 'html' ? window.open('about:blank', '_blank') : null
     try {
-      const outcome = await exportSinglePdf(gradeTaskId)
+      const outcome = await exportSinglePdf(gradeTaskId, { printWindow })
       setPdfNotice(
         outcome.degraded
-          ? '已生成可打印页（HTML），可在浏览器中打开并打印或另存为 PDF。'
+          ? outcome.printed
+            ? '已在新标签打开可打印页并弹出打印窗口：目标选「另存为 PDF」即可保存成 PDF（也可直接打印）。'
+            : '浏览器拦截了新标签：已改为下载可打印页（HTML），用浏览器打开后按 Ctrl+P → 另存为 PDF 即可。'
           : `已生成 PDF${outcome.record.pages ? ` · ${outcome.record.pages} 页` : ''}，下载已开始。`,
       )
     } catch (e) {
+      try {
+        printWindow?.close()
+      } catch {
+        /* ignore */
+      }
       setPdfError(e instanceof Error ? e.message : '导出失败，请重试')
     } finally {
       setPdfBusy(false)

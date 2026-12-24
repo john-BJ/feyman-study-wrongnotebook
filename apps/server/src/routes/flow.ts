@@ -330,8 +330,10 @@ export default async function flowRoutes(app: FastifyInstance) {
         const removedMarks = multi ? vision.removed_marks : primary.removed_marks
 
         // 题干（由视觉大模型读出）：单题在拿到题面时就并行预取官方解答 + 模型解答；多题由各子题按需检索
+        // V0.9.11：空题干不发起预取（startPrefetch('') 只能返回 skipped，且会把「没有题目」误显示成「官方题源检索未启用」）
         const stemForQuery = (primary.stem_text || vision.stem_text || '').trim()
-        if (!multi) {
+        const noQuestion = !stemForQuery && allSteps.length === 0
+        if (!multi && stemForQuery) {
           ctx.setStage('检索官方解答（后台并行）', 82)
           startPrefetch(ctx.task_id, stemForQuery, trace)
         }
@@ -353,6 +355,11 @@ export default async function flowRoutes(app: FastifyInstance) {
             directCount > 0
               ? `识别到 ${questions.length} 道题，已自动切分；其中 ${directCount} 道无手写步骤的选择题/填空题将直接给出答案与解析`
               : `识别到 ${questions.length} 道题，已自动切分；各题均有手写步骤，将逐题确认后批改`,
+          )
+        }
+        if (!multi && noQuestion) {
+          warnings.push(
+            '未从图片中识别到题干或手写步骤：请确认上传的是完整题目照片（避免黑底标题图/反光/过度模糊），可返回重新上传，或手工补录题干与步骤',
           )
         }
         if (!img.sample_id && trace[0]?.model.startsWith('mock')) {
@@ -389,6 +396,7 @@ export default async function flowRoutes(app: FastifyInstance) {
             vision_conf_avg: visionAvg,
             low_confidence: visionAvg < 0.7 || allSteps.some((s) => s.conf < 0.6),
             warnings,
+            ...(noQuestion ? { no_question_detected: true } : {}),
             model_trace: trace,
             ocr_fallback: null,
             ocr_layout: 'none',
@@ -516,6 +524,18 @@ export default async function flowRoutes(app: FastifyInstance) {
         marker: typeof s.marker === 'string' && s.marker ? s.marker.slice(0, 8) : null,
       }
     })
+
+    // V0.9.11：空结果拦截 —— 既没有题干（确认修正/识别原文）也没有任何有效步骤时，不允许进入定位/批改
+    const confirmStem = (body.stem ?? '').trim() || (sub?.stem_text ?? '').trim() || rec.channel_ocr.stem.map((b) => b.text).join('').trim()
+    const hasStepContent = cleanSteps.some((s) => s.included && (s.text.trim() !== '' || (s.latex ?? '').trim() !== ''))
+    if (!hasStepContent && !confirmStem) {
+      throw new ApiError(
+        400,
+        'EMPTY_CONFIRMATION',
+        '没有识别到题干或有效步骤，无法提交确认',
+        '请返回重新上传清晰的题目照片，或先补录题干与步骤再确认',
+      )
+    }
 
     // 服务端二次校验：待核对项必须已裁定，不存在「忽略冲突直接确认」的路径（V0.9.6 起单通道无 diff，仅旧记录会走到这里）
     const activeDiff = sub?.diff ?? rec.diff ?? []

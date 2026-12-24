@@ -2,6 +2,42 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.11] - 2026-12-24
+
+基线 `0.9.9`。本版包含：确认页快捷输入与防误触、导出可打印页一键「另存为 PDF」、以及《rdfz 站点异常排查报告-20261224》的异常 A / 异常 B 修复；三处 `package.json` 版本统一为 `0.9.11`（补齐 V0.9.9 遗漏的版本号）。
+
+### 确认页快捷输入与防误触
+
+- **LaTeX / 步骤文字快捷符号**（`components/StepCard.tsx`、`styles/app.css`）：详情层「这一步写了什么」与「公式（LaTeX）」两个输入框上方新增快捷符号条 —— 常用 `x²`、`xⁿ`、`xₙ`、`√`、`分数`、`log`、`≤`、`≥`、`≠`、`×`、`÷`、`⇒`、`∴`、`π` + 「更多符号」折叠（`± ≈ ⇔ ∵ ∠ △ ⊥ ∥ ∈ ⊆ ∪ ∩ ∅ ∞ α β θ sin cos tan ln`）；点按钮在光标处插入，选中文字则包进片段（如选中 `0.3` 点 `xⁿ` → `^{0.3}`）；公式输入框直接敲 `^` / `_` 自动补全 `^{}` / `_{}` 并把光标放进花括号（`useEffect` 等重渲染后定位光标）。
+- **撤销栈**（`store/useFlow.ts`、`pages/ConfirmView.tsx`）：步骤编辑前存快照（最多 30 步，同一字段 1.5s 内连续输入合并为一步）；确认页顶部「↶ 撤销上一步：第 N 步 xx」按钮与 `Ctrl+Z` / `⌘Z` 均可撤销（改文字/改公式/上移/下移/拆分/合并/划掉/恢复/冲突裁定/删除/补充一步）。
+- **防误触与回退**：「确认无误，进入批改」改为二次确认（「返回再检查」/「确认提交，开始批改」，桌面与手机底栏同步）；批改中进度页新增「← 返回确认页修改」（`flow.cancelGrading()`，作废在途回执、保留已编辑步骤）；确认页新增「← 返回上一步（重拍/重选）」（先弹确认）。
+
+### 导出：可打印 HTML 在新标签打开并自动打印 → 另存为 PDF
+
+- `lib/api.ts` 新增 `pdfBlob()`（`pdfDownload()` 复用）；`lib/pdf.ts`：产物为 `html_only` 时不再只下载 `.html` —— 把归档 HTML 写入新标签页（`<title>` 改成归档名，另存为默认文件名即「错题归档-xxxx.pdf」），并自动触发 `window.print()`，在打印对话框选「另存为 PDF」即可得到 PDF；调用方在点击手势里同步预开 `about:blank` 占位标签（`PdfExportOptions.printWindow`）避免异步后被弹窗拦截，拦截时回退下载 HTML 文件。
+- `pages/GradeView.tsx`、`LedgerDetailView.tsx`、`LedgerView.tsx`：按钮文案改为「导出 PDF（打印另存）」/「合订 PDF（打印另存）」，提示区分「已打开打印窗口 / 被拦截改为下载 / 真 PDF 已下载」。
+
+### 异常 A：空识别结果与预取文案（报告 6.1）
+
+- `routes/flow.ts` `/api/recognize`：题干为空且无任何手写步骤时判定 `noQuestion`，`meta.warnings` 增加「未从图片中识别到题干或手写步骤…」并写入 `meta.no_question_detected=true`；单题预取改为仅在有题干时 `startPrefetch`。
+- `modules/answer-prefetch.ts`：空题干 `official` 快照写 `state:'skipped'` + `notice:'题干为空，未发起权威题源检索'`（不再为 null）；官方检索配置关闭（`hit.enabled===false`）时记为 `skipped` 并保留 `notice`，不再误记 `miss`。
+- `pages/ConfirmView.tsx`：预取 Banner 处理 `status:'skipped'` / `query_stem` 为空 / `official.state:'skipped'` 并展示 `notice`；新增空结果提示条（「重新上传照片」+ 手工补录引导）。
+- 类型：`RecognizeResult.meta.no_question_detected?: boolean`（服务端与前端 `types.ts`）。
+- 确认校验：`store/useFlow.ts` `canConfirm` 要求至少 1 个「计入且 text/latex 非空」的步骤；`POST /api/solutions/confirm` 增加 `EMPTY_CONFIRMATION`（题干与有效步骤都为空时 400）。
+- `gateway/live.ts` `VISION_SYSTEM` 补充：黑底白字/反色截图按实际文字阅读；没有题目/手写内容时输出 `stem_text:""` + `steps:[]`，不编造。
+
+### 异常 B：双路检索降级分级（报告 6.2）
+
+- `locate/dual-index.ts`：`DualSearchResult` 新增 `code`（`hosted_disabled` / `not_configured` / `building` / `index_error` / `cooldown` / `embed_error` / `empty_index`）；`locate/dual.ts` 的 `decideDual` 接收 `vectorUnavailableCode` 并回写 `reason_code`；`locate/service.ts` 把 `reason_code` 写入 `dual_retrieval`（服务端/前端 `types.ts` 补可选字段）。
+- `pages/GradeView.tsx`：`degraded_single` 且 `reason_code==='hosted_disabled'` 时不再顶部弹黄色告警，改为「溯源与知识点」折叠区中性说明（徽标 `info`）；其他运行时原因（构建中/冷却/嵌入失败/索引错误）仍保留顶部 warn。
+- `env.ts`：托管模式新增显式逃生阀 `DUAL_HOSTED_ENABLED=1`（默认 0 保持关闭）；`.env.example`、`docs/dual-retrieval.md` 同步。
+
+### 验证
+
+- `pnpm typecheck`、`pnpm build`（页面标题 `错题本 · 费曼融合 V0.9.11`）、`pnpm check:secrets` 通过。
+- 新增 `tests/unit/v0911-fixes.test.ts`（空题干预取 skipped + notice、配置关闭记 skipped 非 miss、`decideDual` reason_code 透传等）；回归 `test:unit`、`test:dual`、`test:v098`、`test:pdf`、`verify:rdfz` 等通过。
+- 线上：rdfz 站更新到本版后逐项验证导出打印、确认页空结果/预取文案、批改页双路提示。
+
 ## [0.9.9] - 2026-12-24
 
 基线 `0.9.8`（`149763d`）。改造 rdfz 站「复做模式」：解决复做入口缺少引导、与初次录入过于相似导致用户不知如何操作的问题；进入复做后先展示原题，只要求拍下这次的作答过程，再由 AI 重新识别并按节点判题。

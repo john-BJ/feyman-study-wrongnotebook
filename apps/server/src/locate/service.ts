@@ -4,7 +4,7 @@ import { SAMPLE_MAP } from '../bank/samples'
 import { env } from '../env'
 import type { CallTrace } from '../gateway'
 import { excerptOf, decideDual, type DualCandidate, type DualDecisionResult, type FPick, type VPick } from './dual'
-import { dualIndexSearch, stemTextOfQuestion, stemTextOfUserQuestion } from './dual-index'
+import { dualIndexSearch, stemTextOfQuestion, stemTextOfUserQuestion, type DualSearchResult } from './dual-index'
 import { similarity } from '../lib/similarity'
 import { logger } from '../lib/logger'
 import { repo, type UserQuestionRec } from '../store/db'
@@ -97,9 +97,9 @@ export async function locateQuestion(
     })
     const fTop = fPicks.slice(0, topK)
 
-    const vRes = stemText
+    const vRes: DualSearchResult = stemText
       ? await dualIndexSearch({ queryText: stemText, topK: env.dual.embedding.vectorTopK })
-      : { ok: false, reason: '题干为空，未调用向量检索' }
+      : { ok: false, code: 'empty_stem', reason: '题干为空，未调用向量检索' }
     const vPicks: VPick[] = vRes.ok && vRes.hits
       ? vRes.hits.map((h) => ({
           source: h.source,
@@ -126,6 +126,7 @@ export async function locateQuestion(
           vector: [],
           vectorAvailable: false,
           vectorUnavailableReason: vRes.reason ?? '向量通道不可用',
+          vectorUnavailableCode: vRes.code,
           highScore: env.locateHighScore,
           locateMargin: env.locateMargin,
           displayLimit: 3,
@@ -134,6 +135,7 @@ export async function locateQuestion(
     dual = {
       enabled: true,
       reason: decided.reason,
+      ...(decided.reason_code ? { reason_code: decided.reason_code } : {}),
       candidates: decided.candidates,
       decision: decided.decision,
       channels: {

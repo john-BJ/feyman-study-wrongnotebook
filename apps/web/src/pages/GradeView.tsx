@@ -44,9 +44,10 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   const [noteError, setNoteError] = useState<string | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [pdfNotice, setPdfNotice] = useState<string | null>(null)
-  // 导出能力：有 PDF 渲染器 →「导出 PDF」，否则 →「导出可打印页（HTML）」，按钮/提示/文件类型保持一致
+  // 导出能力：有 PDF 渲染器 →「导出 PDF」（下载文件）；否则 →「导出 PDF（打印另存）」
+  // （V0.9.11：无渲染器时在新标签打开可打印页并自动弹打印对话框，选「另存为 PDF」即可）
   const [pdfFormat, setPdfFormat] = useState<'pdf' | 'html' | null>(null)
-  const pdfLabel = pdfFormat === 'html' ? '导出可打印页（HTML）' : '导出 PDF'
+  const pdfLabel = pdfFormat === 'html' ? '导出 PDF（打印另存）' : '导出 PDF'
   // T3/T4：类似题推荐（按知识标签检索 + 高置信不足时联网补充）
   const [similarBusy, setSimilarBusy] = useState(false)
   const [similar, setSimilar] = useState<SimilarResult | null>(null)
@@ -81,14 +82,23 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   async function exportPdf() {
     setPdfBusy(true)
     setPdfNotice(null)
+    // 在点击手势里同步预开占位标签：稍后写入可打印页并自动弹出打印对话框（另存为 PDF），避免异步后被弹窗拦截
+    const printWindow = pdfFormat === 'html' ? window.open('about:blank', '_blank') : null
     try {
-      const outcome = await exportSinglePdf(grade.task_id)
+      const outcome = await exportSinglePdf(grade.task_id, { printWindow })
       setPdfNotice(
         outcome.degraded
-          ? '已生成可打印页（HTML），可在浏览器中打开并打印或另存为 PDF。'
+          ? outcome.printed
+            ? '已在新标签打开可打印页并弹出打印窗口：目标选「另存为 PDF」即可保存成 PDF（也可直接打印）。'
+            : '浏览器拦截了新标签：已改为下载可打印页（HTML），用浏览器打开后按 Ctrl+P → 另存为 PDF 即可。'
           : 'PDF 已生成，下载已开始。',
       )
     } catch (e) {
+      try {
+        printWindow?.close()
+      } catch {
+        /* ignore */
+      }
       setPdfNotice(e instanceof Error ? e.message : '导出失败')
     } finally {
       setPdfBusy(false)
@@ -102,6 +112,9 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   const dual = locate?.meta.dual_retrieval
   const dualDecision = dual?.decision
   const dualReason = dual?.reason || (dualDecision ? '' : '历史记录未保存双路明细')
+  /** V0.9.11：hosted_disabled 是托管策略性关闭（不是故障），不再每次批改都顶一条黄条告警 */
+  const dualReasonCode = dual?.reason_code ?? null
+  const dualHostedDisabled = dualDecision === 'degraded_single' && dualReasonCode === 'hosted_disabled'
   const dualMatched = locate?.meta.matched_by
   const dualStatusLabel =
     dualMatched === 'manual'
@@ -114,9 +127,9 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   const dualTone: 'ok' | 'warn' | 'info' | 'neutral' =
     dualDecision === 'dual_confirmed' || dualDecision === 'manual_confirmed' || dualMatched === 'dual' || dualMatched === 'manual'
       ? 'ok'
-      : dualDecision === 'needs_review' || dualDecision === 'degraded_single'
+      : dualDecision === 'needs_review' || (dualDecision === 'degraded_single' && !dualHostedDisabled)
         ? 'warn'
-        : dualDecision === 'miss'
+        : dualDecision === 'miss' || dualDecision === 'degraded_single'
           ? 'info'
           : 'neutral'
   const dualFingerprintTop = dual?.channels?.fingerprint?.top1 ?? dual?.candidates?.[0]?.fingerprint_score ?? null
@@ -190,7 +203,7 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
       </div>
       {pdfNotice && <Banner tone="info">{pdfNotice}</Banner>}
 
-      {dual?.decision === 'degraded_single' && (
+      {dual?.decision === 'degraded_single' && !dualHostedDisabled && (
         <Banner tone="warn">
           双路检索暂不可用：本次仅按文本相似度单路定位（{dual.reason}）
         </Banner>
@@ -308,6 +321,11 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
                     {(dualReason || dual?.reason) && (
                       <div className="hint" style={{ marginTop: 4 }}>
                         {dualReason || dual?.reason}
+                      </div>
+                    )}
+                    {dualHostedDisabled && (
+                      <div className="hint" style={{ marginTop: 4 }}>
+                        托管环境按平台策略关闭了向量检索，本次按文本相似度单路定位（不影响批改）。
                       </div>
                     )}
                     {dualScoresPresent && (

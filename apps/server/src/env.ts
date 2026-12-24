@@ -178,8 +178,11 @@ export const env = {
   /* ---------------- 双路检索互校（题库指纹 + 向量召回；托管默认关闭） ---------------- */
   dual: {
     mode: (envStr('DUAL_RETRIEVAL', 'auto') || 'auto') as 'auto' | 'off',
-    /** rdfz 托管/平台模型模式：不发起任何出网嵌入请求，vector_state='disabled' */
-    hostedDisabled: isRdfzHosted || modelMode === 'platform',
+    /**
+     * rdfz 托管/平台模型模式：默认不发起任何出网嵌入请求，vector_state='disabled'。
+     * V0.9.11：可用 DUAL_HOSTED_ENABLED=1 显式打开（需平台已注入 EMBEDDING_KEY 且容器可出网；默认仍关闭）。
+     */
+    hostedDisabled: (isRdfzHosted || modelMode === 'platform') && envStr('DUAL_HOSTED_ENABLED') !== '1',
     embedding: {
       provider: (envStr('EMBEDDING_PROVIDER', 'siliconflow') || 'siliconflow') as 'siliconflow' | 'none',
       baseUrl: envStr('EMBEDDING_BASE_URL') || envStr('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1'),

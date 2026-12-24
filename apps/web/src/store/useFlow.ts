@@ -846,7 +846,10 @@ export function useFlow() {
     .filter((s) => s.included && s.conflict && !s.resolvedChoice)
     .map((s) => s.idx)
 
-  const canConfirm = state.steps.some((s) => s.included) && unresolvedConflicts.length === 0
+  /** V0.9.11：至少要有 1 个「计入且有内容」的步骤（空步/空题干结果不能直接进定位批改） */
+  const canConfirm =
+    state.steps.some((s) => s.included && (s.text.trim() !== '' || (s.latex ?? '').trim() !== '')) &&
+    unresolvedConflicts.length === 0
 
   /** 确认完成（或人工裁定原题）后统一进入批改；带世代守卫，切档案/重置后旧结果不再写入 state */
   const finishGrade = useCallback(
