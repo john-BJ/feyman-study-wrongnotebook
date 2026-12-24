@@ -44,8 +44,9 @@ export async function call<T>(role: Role, input: CallInput, trace: CallTrace[] =
     let result: unknown
     if (role === 'vision') {
       if (!input.imageBase64 || !input.mime) throw new ApiError(400, 'MISSING_IMAGE', '缺少图片数据')
-      // V0.9.8：网页识别只走视觉大模型单通道（无 OCR 模型/OCR 通道）；视觉失败即识别失败
-      result = await withRetry(() => liveVision({ imageBase64: input.imageBase64!, mime: input.mime!, timeoutMs: env.visionTimeoutSec * 1000 }))
+      // V0.9.8：网页识别只走视觉大模型单通道（无 OCR 模型/OCR 通道）。
+      // V0.9.9 起重试与总预算统一由 liveVision 单层控制（禁止外层 withRetry × 内层 gatewayMaxRetries 相乘）。
+      result = await liveVision({ imageBase64: input.imageBase64!, mime: input.mime!, timeoutMs: env.visionTimeoutSec * 1000 })
     } else if (role === 'feynman_probe') {
       if (!input.probeContext) throw new ApiError(400, 'MISSING_PROBE_CONTEXT', '缺少追问上下文')
       result = await withRetry(() => liveFeynmanProbe({ payload: input.probeContext!, timeoutMs: env.llmTimeoutSec * 1000 }))

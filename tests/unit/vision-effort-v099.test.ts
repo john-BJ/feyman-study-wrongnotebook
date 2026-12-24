@@ -82,3 +82,22 @@ test('repairModelJson：修复 low 档实测笔误 `"text"> …`（缺冒号+引
   const good = '{"text":"> a","note":"a>b"}'
   assert.equal(repairModelJson(good), good)
 })
+
+test('repairModelJson：修复真实手写图 low 档输出 `"text">","text":"> …`（重复键残缺片段）', () => {
+  // 来自随附真实手写图 tests/fixtures/vision/real-photo-2.jpg 的 low 档原始输出片段（2026-12-24 实测）
+  const bad =
+    '{"questions":[{"idx":1,"steps":[' +
+    '{"idx":10,"text">","text":"> 2 - 5/(3+(2^x+2^{1-x}))","latex":"> 2-\\\\frac{5}{3+(2^x+2^{1-x})}",' +
+    '"bbox":[500,380,620,760],"readable":false,"conf":0.35,"status":"verified"}' +
+    ']}]}'
+  assert.throws(() => JSON.parse(bad))
+  const repaired = JSON.parse(repairModelJson(bad)) as { questions: { steps: { idx: number; text: string; latex: string }[] }[] }
+  assert.equal(repaired.questions[0].steps.length, 1)
+  assert.equal(repaired.questions[0].steps[0].text, '> 2 - 5/(3+(2^x+2^{1-x}))')
+  assert.equal(repaired.questions[0].steps[0].latex, '> 2-\\frac{5}{3+(2^x+2^{1-x})}')
+  const out = parseVisionOutput(bad)
+  assert.equal(out.questions?.[0].steps[0].readable, false)
+  // 合法 JSON 不应被新规则误伤
+  const good = '{"questions":[],"text":"> x","other":"a > b"}'
+  assert.equal(repairModelJson(good), good)
+})

@@ -1,0 +1,61 @@
+{
+  "generated_at": "2026-12-24T15:17:59.325Z",
+  "mode": "baseline",
+  "runs": 1,
+  "results": [
+    {
+      "image": "real-photo-1.jpg",
+      "sha256": "ac1125656f7aa6d24d1f05d4109c35f6a9d34d41d6e52f569dcabb2a8263964a",
+      "bytes": 176049,
+      "dims": "1280x1706",
+      "mode": "baseline",
+      "run": 1,
+      "started_at": "2026-12-24T15:14:00.718Z",
+      "ms": 127087,
+      "ok": false,
+      "status": 200,
+      "finish_reason": "length",
+      "usage": {
+        "completion_tokens": 8000,
+        "completion_tokens_details": {
+          "reasoning_tokens": 8000
+        },
+        "prompt_tokens": 3333,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 11333
+      },
+      "content_chars": 0,
+      "parse_ok": false,
+      "error_code": "MODEL_EMPTY_OUTPUT"
+    },
+    {
+      "image": "real-photo-2.jpg",
+      "sha256": "6432f8467dff07bf8bfa2c79e654a759a2a297e18902da7487859cfc4044f579",
+      "bytes": 124304,
+      "dims": "1280x1706",
+      "mode": "baseline",
+      "run": 1,
+      "started_at": "2026-12-24T15:16:07.809Z",
+      "ms": 111516,
+      "ok": false,
+      "status": 200,
+      "finish_reason": "length",
+      "usage": {
+        "completion_tokens": 8000,
+        "completion_tokens_details": {
+          "reasoning_tokens": 8000
+        },
+        "prompt_tokens": 3333,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 11333
+      },
+      "content_chars": 0,
+      "parse_ok": false,
+      "error_code": "MODEL_EMPTY_OUTPUT"
+    }
+  ]
+}

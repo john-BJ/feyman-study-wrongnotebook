@@ -3,7 +3,7 @@ import { lessonRequests, platformCompletion } from '../../host'
 import { ApiError } from '../../lib/errors'
 import { logger } from '../../lib/logger'
 import { transcribe } from './adapters/siliconflow-asr'
-import { chatOnce, chatStream } from './adapters/openai-compatible'
+import { chatOnce, chatStream, timeoutError } from './adapters/openai-compatible'
 import { breaker } from './circuit'
 import { targetsForRole } from './registry'
 import type { AsrInput, AsrResult, ChatResult, ChatRole, ModelMessage, ProviderTarget, StreamChunk } from './types'
@@ -13,6 +13,10 @@ export interface CompleteOptions {
   allowPlatformFallback?: boolean
   temperature?: number
   requestId?: string
+  /** 覆盖本角色的内部重试次数（默认 env.gatewayMaxRetries）；vision 走 liveVision 单层预算，固定传 0 */
+  maxRetries?: number
+  /** 绝对截止时间戳（ms）；到点后不再发起新 target/attempt，避免多目标/多层重试超预算 */
+  deadlineAt?: number
 }
 
 export interface StreamOptions extends CompleteOptions {
@@ -66,24 +70,36 @@ export async function completeChatForRole(
 ): Promise<ChatResult> {
   const targets = targetsForRole(role)
   const allowPlatform = opts.allowPlatformFallback !== false
+  const maxRetries = Math.max(0, Math.min(3, Math.floor(opts.maxRetries ?? env.gatewayMaxRetries)))
+  const remainingMs = () => (opts.deadlineAt == null ? Number.POSITIVE_INFINITY : opts.deadlineAt - Date.now())
   if (!targets.length) {
     if (allowPlatform && hasLessonContext() && (env.modelMode === 'platform' || env.modelMode === 'auto')) {
-      const content = await platformCompletion(messages, maxTokens, timeoutMs)
+      const left = remainingMs()
+      if (left <= 0) throw timeoutError(timeoutMs)
+      const content = await platformCompletion(messages, maxTokens, Math.max(1, Math.min(timeoutMs, left)))
       return { content, model: 'platform-selected', provider: '宿主模型服务' }
     }
     throw notConfiguredError()
   }
 
   let lastError: unknown
+  let timedOut = false
   for (const target of targets) {
     const bkey = targetKey(target)
     if (breaker.isOpen(bkey)) continue
-    for (let attempt = 0; attempt <= env.gatewayMaxRetries; attempt++) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const left = remainingMs()
+      if (left <= 0) {
+        timedOut = true
+        lastError = timeoutError(timeoutMs)
+        break
+      }
+      const effectiveTimeout = Math.max(1, Math.min(timeoutMs, left))
       const started = Date.now()
       try {
         const result = await chatOnce(target, role, messages, {
           maxTokens,
-          timeoutMs,
+          timeoutMs: effectiveTimeout,
           signal: opts.signal,
           temperature: opts.temperature,
           requestId: opts.requestId,
@@ -97,21 +113,31 @@ export async function completeChatForRole(
       } catch (error) {
         if (error instanceof ApiError && error.status === 499) throw error
         lastError = error
-        if (!isRetryable(error) || attempt >= env.gatewayMaxRetries) {
+        if (!isRetryable(error) || attempt >= maxRetries) {
           breaker.onFailure(bkey)
           break
         }
-        await sleepWithSignal(600 * 2 ** attempt, opts.signal)
+        const waitLeft = remainingMs()
+        if (waitLeft <= 0) {
+          timedOut = true
+          lastError = timeoutError(timeoutMs)
+          break
+        }
+        await sleepWithSignal(Math.min(600 * 2 ** attempt, waitLeft), opts.signal)
       }
     }
+    if (timedOut) break
   }
 
-  if (allowPlatform && env.modelMode === 'auto' && hasLessonContext()) {
-    try {
-      const content = await platformCompletion(messages, maxTokens, timeoutMs)
-      return { content, model: 'platform-selected', provider: '宿主模型服务' }
-    } catch (error) {
-      logger.warn({ err: error, role }, 'gateway.platform_fallback_failed')
+  if (!timedOut && allowPlatform && env.modelMode === 'auto' && hasLessonContext()) {
+    const left = remainingMs()
+    if (left > 0) {
+      try {
+        const content = await platformCompletion(messages, maxTokens, Math.max(1, Math.min(timeoutMs, left)))
+        return { content, model: 'platform-selected', provider: '宿主模型服务' }
+      } catch (error) {
+        logger.warn({ err: error, role }, 'gateway.platform_fallback_failed')
+      }
     }
   }
   if (lastError instanceof ApiError) throw lastError

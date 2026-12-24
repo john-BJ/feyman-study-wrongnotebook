@@ -54,6 +54,7 @@
     "test:api:gateway": "tsx scripts/qa-api-gateway.ts",
     "test:modes": "tsx scripts/qa-mode-switch.ts",
     "test:v098": "tsx scripts/qa-v098-host.ts",
+    "test:vision:real": "tsx scripts/qa-vision-real.ts",
     "test:redo": "tsx scripts/qa-redo-host.ts",
     "archive:prune": "tsx scripts/archive-prune.ts"
   },

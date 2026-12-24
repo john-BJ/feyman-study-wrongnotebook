@@ -83,11 +83,18 @@ export const env = {
   llmTimeoutSec: envSec('LLM_TIMEOUT_SEC', 120),
   // 仅 rdfz 专属 `/v1/ocr` 外部 API 使用（网页识别主流程 V0.9.8 起只用 vision 单通道，无 OCR 通道）
   ocrTimeoutSec: envSec('OCR_TIMEOUT_SEC', 150),
-  /** 视觉单次超时：网页题目识别唯一通道（V0.9.8 起单通道视觉大模型，无 OCR 模型/通道） */
-  visionTimeoutSec: envSec('VISION_TIMEOUT_SEC', 150),
+  /**
+   * 视觉识别（V0.9.9 实拍加固）：
+   * - 单次超时默认 60s：实拍整页 low 档实测 9–18s，150s × 嵌套重试会让前端轮询（180s）先超时、任务卡后台数分钟；
+   * - 最多 2 次尝试（首次失败后仅由 liveVision 单层重试一次）；
+   * - 总预算 120s 硬上限，确保小于前端 pollTask 的 180s，任何超时/空输出/畸形 JSON 都能在页面上表现为可重试失败。
+   */
+  visionTimeoutSec: envSec('VISION_TIMEOUT_SEC', 60),
+  visionMaxAttempts: boundedNumber(envStr('VISION_MAX_ATTEMPTS'), 2, 1, 3, true),
+  visionTotalTimeoutSec: envSec('VISION_TOTAL_TIMEOUT_SEC', 120),
   /**
    * 视觉思考档位（V0.9.9）：智谱 GLM-5.3-Flash 始终思考（不支持 disabled），不传 reasoning_effort 时默认 max——
-   * 实拍整页图（整页印刷题干 + 多行手写）会把 8000 max_tokens 全耗在 reasoning 上（content 为空、110s+）。
+   * 实拍整页图（整页印刷题干 + 多行手写）会把 8000 max_tokens 全耗在 reasoning 上（实测 112–128s、content 为空）。
    * 识别只做按 schema 的逐字转写，默认 low；可用 VISION_REASONING_EFFORT=low|high|max 覆盖。
    */
   visionReasoningEffort: visionEffort(envStr('VISION_REASONING_EFFORT'), 'low'),

@@ -71,6 +71,24 @@
 
 基线 `0.9.8`（`149763d`）。改造 rdfz 站「复做模式」：解决复做入口缺少引导、与初次录入过于相似导致用户不知如何操作的问题；进入复做后先展示原题，只要求拍下这次的作答过程，再由 AI 重新识别并按节点判题。
 
+### 实拍手写图识别耗时/卡住专项加固（补充）
+
+- **真实样本复现（不使用示例图/合成图）**：`tests/fixtures/vision/real-photo-1.jpg`（1280×1706，手写 7 行）与 `real-photo-2.jpg`（1280×1706，手写 12 行以上，旋转实拍）。
+  - 优化前（不传 `reasoning_effort`，复现 V0.9.8）：两张图分别 **127.1s / 111.5s**，`completion_tokens=8000` 且 `reasoning_tokens=8000`、`finish_reason=length`、`content` 为空 → `MODEL_EMPTY_OUTPUT`；
+  - 叠加旧调用链 `gateway.call` 外层 `withRetry`（3 次）× `model-gateway` 内层 `gatewayMaxRetries`（2 次）= 最多 6 次 × 150s，前端 `pollTask` 180s 先报超时但服务端仍卡后台数分钟；
+  - low 档下真实照片 2 复现畸形 JSON `{"idx":10,"text">","text":"> …}`（旧 `repairModelJson` 未覆盖），解析失败且 `MODEL_BAD_OUTPUT` 无同层重试。
+- **代码修复**：
+  - `apps/server/src/env.ts`：`VISION_TIMEOUT_SEC` 默认 `150 → 60`；新增 `VISION_MAX_ATTEMPTS=2`、`VISION_TOTAL_TIMEOUT_SEC=120`（总预算小于前端 180s 轮询上限）；
+  - `apps/server/src/gateway/index.ts`：`call('vision')` 移除外层 `withRetry`，重试统一由 `liveVision` 单层控制；
+  - `apps/server/src/gateway/live.ts`：`liveVision` 单层预算循环（最多 2 次、单次 60s、总 120s、内层 `maxRetries:0` + `deadlineAt`）；`MODEL_BAD_OUTPUT` 纳入同层重试；超时返回 `504 MODEL_TIMEOUT`；`repairModelJson` 新增重复键残缺片段修复；导出 `VISION_SYSTEM/VISION_USER` 供真实图脚本复用；
+  - `apps/server/src/modules/model-gateway/router.ts` + `apps/server/src/model-providers.ts`：`CompleteOptions` 支持 `maxRetries` / `deadlineAt`，每个 target/attempt 使用剩余预算，预算耗尽不再发起新请求/平台回退；
+  - `.env.example`：补充 `VISION_TIMEOUT_SEC=60`、`VISION_MAX_ATTEMPTS=2`、`VISION_TOTAL_TIMEOUT_SEC=120`、`VISION_REASONING_EFFORT=low` 及说明。
+- **验证记录**：`docs/verification/vision-real-20261224.md`、`docs/verification/vision-real-baseline.json`、`docs/verification/vision-real-fixed.json`；脚本 `scripts/qa-vision-real.ts`（`pnpm run test:vision:real`）。
+  - 优化后 3 次/图：照片 1 `11.05s / 12.03s / 17.89s`（均 13.66s，约 **9.3×**），照片 2 `14.86s / 16.44s / 15.51s`（均 15.61s，约 **7.1×**）；**6/6 解析成功且均为首次上游尝试成功**，识别出完整题干与 7–11 / 13–14 条手写步骤；
+  - 对比实验已记录并淘汰：整图降采样至 1280 长边（照片 2 反慢至 26.6s 且步骤错位）、`response_format=json_object`（照片 2 仅 8 步、漏行）、关闭思考/降 `max_tokens`（GLM-5.3-Flash 不可关闭且会截断）。
+- **测试**：新增 `tests/unit/vision-budget-v099.test.ts`（5 条：单层重试计数、畸形 JSON 重试、持续失败最多 2 次、`gateway.call` 不再 3×2=6 次、挂起时预算内 `MODEL_TIMEOUT`）+ 扩展 `tests/unit/vision-effort-v099.test.ts`（真实畸形片段修复）；`pnpm exec tsx --test tests/unit/vision-effort-v099.test.ts tests/unit/vision-budget-v099.test.ts` **9/9**、`pnpm run test:unit` **169/169**、`pnpm run typecheck`、`pnpm run build`、`pnpm run test:v098` **46/46**、`pnpm run test:api:gateway` **28/28** 全部通过。
+- **限制**：`MODEL_MODE=platform` 时走宿主 `platformCompletion`，服务端无法透传 `reasoning_effort`；120s 预算与单层重试仍生效，但平台默认思考档位需平台侧/发布配置确认。
+
 ### 问题与根因
 
 - 原先 `startRedo()` 只把 `redoOf` 设为原批改 id 并把 `phase` 置回 `upload`；`App.tsx` 在 `upload` 阶段无条件渲染首次录入用的 `UploadView`（同一标题「拍下这道错题，剩下的交给它」、同样的样本区与拍题提示）。

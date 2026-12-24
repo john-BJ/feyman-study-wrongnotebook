@@ -1,4 +1,5 @@
 import { ApiError } from '../lib/errors'
+import { env } from '../env'
 import { stripMathDelims } from '../lib/math-delims'
 import { logger } from '../lib/logger'
 import { lessonRequests, type ModelMessage } from '../host'
@@ -74,6 +75,9 @@ function balanceJson(src: string): string {
  */
 export function repairModelJson(src: string): string {
   return src
+    // 先移除 low 档另一类实测笔误：`"text">","text":"> 2-…`（重复键，前一个键缺冒号+引号）。
+    // 该模式本身不是合法 JSON，删掉损坏的重复键片段后由后面正确的那对 `"key": "…"` 接管。
+    .replace(/"([A-Za-z_][A-Za-z0-9_]*)"\s*>\s*"\s*,\s*(?=")/g, '')
     // 只吃「键名 + 可选空白 + >」这部分，> 后面的内容（含 > 后紧跟的空格与文本）原样留给字符串值
     .replace(/"([A-Za-z_][A-Za-z0-9_]*)"\s*>(?!")/g, (_m, key: string) => `"${key}": ">`)
     .replace(/,\s*([}\]])/g, '$1')
@@ -213,7 +217,7 @@ export function parseVisionOutput(content: string): VisionOutput {
  * 「图里有没有手写、有几道题、怎么切分、题干/选项/公式/步骤怎么写」全部由本模型判定。
  * 注：rdfz 专属的 `/v1/ocr` 外部 API 仍独立使用 `modules/ocr-text.ts` 与模型网关 `ocr` 角色，不经过本函数。
  */
-const VISION_SYSTEM =
+export const VISION_SYSTEM =
   '你是题目照片识别引擎：一次完成整张图片的全部识别（印刷体题干 + 选项 + 公式 + 学生手写步骤），图片之外没有别的识别通道。' +
   '图片可能整体被旋转（0/90/180/270 度），请按文字实际方向阅读，不要按画面方向。' +
   '黑底白字、反色、深色模式截图也按文字的实际方向与内容阅读（不要因为它们不像试卷就忽略）。' +
@@ -229,18 +233,113 @@ const VISION_SYSTEM =
   'JSON 语法必须严格合法：每个键名后紧跟英文冒号，每个字符串值（含以 > < = 等符号开头的手写文本）都必须用英文双引号完整包裹。' +
   '只输出一个 JSON 对象，禁止在 steps 里再嵌套 steps。' + JSON_ONLY
 
-const VISION_USER =
+export const VISION_USER =
   '按此 schema 输出：{"questions":[{"idx":1,"bbox":[x,y,w,h],"stem_text":"","stem_latex":"","question_type":"solution",' +
   '"options":[{"key":"A","text":""}],"steps":[{"idx":1,"text":"","latex":"","bbox":[x,y,w,h],"readable":true,"conf":0.8,' +
   '"status":"verified"}],"removed_marks":[{"idx":1,"reason":"crossed_out","text":"","bbox":[x,y,w,h]}]}]}。' +
   '公式用 LaTeX；看不清的步骤 readable=false、conf<0.4；没有选项/手写/涂改就给空数组。'
 
-export async function liveVision(input: ImageInput): Promise<VisionOutput> {
-  const content = await completeForRole('vision', [
-    { role: 'system', content: VISION_SYSTEM },
-    imageMessage(input, VISION_USER),
-  ], 8000, input.timeoutMs, { signal: reqSignal() })
-  return parseVisionOutput(content)
+const VISION_RETRYABLE = new Set([
+  'MODEL_UPSTREAM_BUSY',
+  'MODEL_UPSTREAM_ERROR',
+  'MODEL_UPSTREAM_TIMEOUT',
+  'MODEL_EMPTY_OUTPUT',
+  'MODEL_BAD_OUTPUT',
+  'MODEL_BAD_RESPONSE',
+  'MODEL_TIMEOUT',
+])
+
+function visionRetryable(error: unknown): boolean {
+  return error instanceof ApiError && VISION_RETRYABLE.has(error.code)
+}
+
+function sleepVision(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new ApiError(499, 'CANCELLED', '请求已取消'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export interface VisionCallInput {
+  imageBase64: string
+  mime: string
+  timeoutMs?: number
+  maxAttempts?: number
+  totalBudgetMs?: number
+}
+
+/**
+ * 题目识别（单层重试 + 总预算）：
+ * - 每次请求由 completeForRole 传 maxRetries:0，禁止 model-gateway 内部再重试（避免 3×2 层放大）；
+ * - 最多 VISION_MAX_ATTEMPTS（默认 2）次尝试，单次 ≤ VISION_TIMEOUT_SEC（默认 60s），总耗时 ≤ VISION_TOTAL_TIMEOUT_SEC（默认 120s）；
+ * - 预算始终小于前端 pollTask 的 180s，超时/空输出/畸形 JSON 都能在页面上落为可重试失败，不再后台卡住数分钟。
+ */
+export async function liveVision(input: VisionCallInput): Promise<VisionOutput> {
+  const started = Date.now()
+  const maxAttempts = Math.max(1, Math.min(3, Math.floor(input.maxAttempts ?? env.visionMaxAttempts)))
+  const perAttemptTimeoutMs = Math.max(1, input.timeoutMs ?? env.visionTimeoutSec * 1000)
+  const totalBudgetMs = Math.max(1, input.totalBudgetMs ?? env.visionTotalTimeoutSec * 1000)
+  const deadline = started + totalBudgetMs
+  const signal = () => reqSignal()
+  let lastError: unknown
+  let attempts = 0
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const leftTotal = deadline - Date.now()
+    if (leftTotal <= 0) break
+    const attemptDeadline = Math.min(deadline, Date.now() + perAttemptTimeoutMs)
+    const attemptTimeoutMs = Math.max(1, attemptDeadline - Date.now())
+    attempts = attempt + 1
+    try {
+      const content = await completeForRole(
+        'vision',
+        [
+          { role: 'system', content: VISION_SYSTEM },
+          imageMessage({ imageBase64: input.imageBase64, mime: input.mime, timeoutMs: attemptTimeoutMs }, VISION_USER),
+        ],
+        8000,
+        attemptTimeoutMs,
+        { signal: signal(), maxRetries: 0, deadlineAt: attemptDeadline },
+      )
+      return parseVisionOutput(content)
+    } catch (error) {
+      lastError = error
+      const code = error instanceof ApiError ? error.code : error instanceof Error ? error.name : 'UNKNOWN'
+      logger.warn(
+        { role: 'vision', attempt: attempt + 1, maxAttempts, ms: Date.now() - started, code },
+        'vision attempt failed',
+      )
+      if (signal()?.aborted) throw new ApiError(499, 'CANCELLED', '请求已取消')
+      if (attempt + 1 >= maxAttempts || !visionRetryable(error)) break
+      const left = deadline - Date.now()
+      if (left <= 0) break
+      await sleepVision(Math.min(500, left), signal())
+    }
+  }
+
+  const elapsed = Date.now() - started
+  const timeoutLike =
+    (lastError instanceof ApiError && (lastError.code === 'MODEL_UPSTREAM_TIMEOUT' || lastError.code === 'MODEL_TIMEOUT')) ||
+    Date.now() >= deadline ||
+    elapsed >= totalBudgetMs
+  if (timeoutLike) {
+    throw new ApiError(
+      504,
+      'MODEL_TIMEOUT',
+      `题目识别超时（已尝试 ${Math.max(1, attempts)} 次，共 ${Math.max(1, Math.round(elapsed / 1000))} 秒）`,
+      '已自动重试仍未完成；请点「重新识别」，或裁剪题目范围/换一张更清晰的照片',
+    )
+  }
+  if (lastError instanceof ApiError) throw lastError
+  throw new ApiError(502, 'MODEL_BAD_OUTPUT', '题目识别失败，请重试', '模型返回内容异常，请重新识别或更换照片')
 }
 
 export interface ReasonOutput {

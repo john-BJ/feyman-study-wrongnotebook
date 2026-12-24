@@ -44,6 +44,8 @@ export interface CompleteOptionsCompat {
   allowPlatformFallback?: boolean
   temperature?: number
   requestId?: string
+  maxRetries?: number
+  deadlineAt?: number
 }
 
 export async function completeForRole(
