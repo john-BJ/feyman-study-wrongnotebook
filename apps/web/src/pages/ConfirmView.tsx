@@ -121,20 +121,23 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
   const imgW = state.uploadMeta?.width ?? 1000
   const imgH = state.uploadMeta?.height ?? 1400
 
-  const activeIdx = state.activeSubId ? state.subQuestions.findIndex((q) => q.sub_id === state.activeSubId) : -1
+  // V0.9.10：批次（单图多题 / 多图上传）里的题目显示全局题号；单图单题解答题保持原「返回上一步（重拍/重选）」
+  const batchItem = state.activeBatchKey ? state.batch?.items.find((i) => i.key === state.activeBatchKey) : undefined
+  const inBatch = Boolean(batchItem)
 
   return (
     <>
       <div className="row" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        {state.activeSubId && state.subQuestions.length > 1 ? (
+        {inBatch && batchItem ? (
           <>
             <button className="btn btn-sm" onClick={flow.backToMulti}>
               ← 返回题目列表
             </button>
             <Badge tone="info">
-              第 {activeIdx + 1} 题 / 共 {state.subQuestions.length} 题
+              第 {batchItem.number} 题 / 共 {state.batch?.items.length ?? 0} 题
             </Badge>
-            <span className="hint">本次确认与批改只作用于这一题，不影响其他题</span>
+            {state.batch && state.batch.totalImages > 1 && <Badge tone="neutral">来源：第 {batchItem.imageIndex} 张图</Badge>}
+            <span className="hint">本次确认与批改只作用于这一题，不影响其他题；未确认的题目不会录入错题本</span>
           </>
         ) : (
           <button className="btn btn-sm" onClick={goBackToUpload} title="放弃本次识别与修改，回到拍题/选图">

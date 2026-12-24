@@ -49,6 +49,116 @@ const SAMPLES_META = [
 const LOGGED_OUT = process.env.PREVIEW_LOGGED_OUT === '1'
 const CURRENT_IMAGE = { id: 'img_preview', file: 's3-exp-anchor.png', w: 1000, h: 920 }
 
+/* ------------------------- V0.9.10 多题 / 多图 Mock 状态 ------------------------- */
+/** PREVIEW_PLAN="3,2"：第 1 张图识别到 3 道题、第 2 张 2 道题（未覆盖到的图片按 1 道题处理） */
+const PLAN = (process.env.PREVIEW_PLAN || '')
+  .split(',')
+  .map((n) => Number(n))
+  .filter((n) => n > 0)
+/** 每个识别任务在成功前返回几次 running（用于观察多图/单图识别进度页） */
+const TASK_POLLS = Number(process.env.PREVIEW_TASK_POLLS || 0)
+let uploadSeq = 0
+let taskSeq = 0
+let confirmSeq = 0
+let gradeSeq = 0
+/** image_id → 上传序号（1-based） */
+const uploads = new Map()
+/** task_id → { task_id, image_id, imageIndex, polls, questions } */
+const tasks = new Map()
+/** confirm_id → { task_id, sub_id, version } */
+const confirms = new Map()
+/** grade_task_id → 批改结果 */
+const gradingsByTask = new Map()
+
+/** 多题识别模板（按图片序号错开起点，方便区分第几题来自哪张图） */
+const QUESTION_TPL = [
+  {
+    question_type: 'solution',
+    stem_text: '已知函数 f(x)=x^2-2x+3，求 f(x) 在区间 [0,3] 上的最小值。',
+    steps: [
+      { idx: 1, text: '配方得 f(x)=(x-1)^2+2', latex: 'f(x)=(x-1)^2+2', bbox: [70, 240, 640, 62], readable: true, conf: 0.93, status: 'verified' },
+      { idx: 2, text: '对称轴 x=1 在区间 [0,3] 内', latex: 'x=1', bbox: [70, 330, 560, 60], readable: true, conf: 0.9, status: 'verified' },
+      { idx: 3, text: '所以最小值 f(1)=2', latex: 'f(1)=2', bbox: [70, 420, 520, 60], readable: true, conf: 0.91, status: 'verified' },
+    ],
+    removed_marks: [],
+  },
+  {
+    question_type: 'single_choice',
+    stem_text: '已知集合 $A=\\{1,2,3\\}$，则 $A$ 的子集个数为（ ）',
+    options: [
+      { key: 'A', text: '6' },
+      { key: 'B', text: '7' },
+      { key: 'C', text: '8' },
+      { key: 'D', text: '9' },
+    ],
+    steps: [],
+    removed_marks: [],
+  },
+  {
+    question_type: 'solution',
+    stem_text: '解不等式 log_2(x-1) < 1。',
+    steps: [
+      { idx: 1, text: '真数大于 0：x-1>0，得 x>1', latex: 'x>1', bbox: [70, 250, 600, 60], readable: true, conf: 0.9, status: 'verified' },
+      { idx: 2, text: '化为 x-1<2，所以 1<x<3', latex: '1<x<3', bbox: [70, 340, 560, 60], readable: true, conf: 0.88, status: 'verified' },
+    ],
+    removed_marks: [{ idx: 0, reason: 'draft', text: 'x<3', bbox: null }],
+  },
+  {
+    question_type: 'solution',
+    stem_text: '在 △ABC 中，a=3，b=4，C=60°，求边 c。',
+    steps: [
+      { idx: 1, text: '由余弦定理 c^2=a^2+b^2-2ab cos C', latex: 'c^2=a^2+b^2-2ab\\cos C', bbox: [70, 250, 680, 60], readable: true, conf: 0.9, status: 'verified' },
+      { idx: 2, text: '代入得 c^2=9+16-12=13，故 c=√13', latex: 'c=\\sqrt{13}', bbox: [70, 340, 620, 60], readable: true, conf: 0.88, status: 'verified' },
+    ],
+    removed_marks: [],
+  },
+  {
+    question_type: 'fill_blank',
+    stem_text: '函数 y=log_2(3-x) 的定义域是 ____。',
+    steps: [],
+    removed_marks: [],
+  },
+]
+
+function buildQuestions(imageIndex, count) {
+  const start = ((Math.max(1, imageIndex) - 1) * 2) % QUESTION_TPL.length
+  const out = []
+  for (let i = 0; i < count; i++) {
+    const tpl = QUESTION_TPL[(start + i) % QUESTION_TPL.length]
+    out.push({ sub_id: `q${i + 1}`, idx: i + 1, bbox: null, ...tpl, logical_steps: [], diff: [] })
+  }
+  return out
+}
+
+function buildRecognition(task) {
+  const qs = task.questions
+  const first = qs[0]
+  return {
+    task_id: task.task_id,
+    image_uri: `/api/images/${task.image_id}`,
+    region: { x: 0, y: 0, w: 1, h: 1, source: 'full' },
+    questions: qs,
+    channel_ocr: {
+      stem: qs.map((q, i) => ({ id: `b${i + 1}`, type: 'stem', text: q.stem_text, bbox: [60, 120, 880, 120], conf: 0.85 })),
+      formulas: [],
+      layout: { regions: [] },
+    },
+    channel_vision: { steps: first.steps, removed_marks: first.removed_marks, logical_steps: [] },
+    diff: [],
+    meta: {
+      provider_mode: 'live',
+      ocr_conf_avg: 0,
+      vision_conf_avg: 0.8,
+      low_confidence: false,
+      warnings: [],
+      model_trace: [{ role: 'vision', model: 'platform-selected', ms: 1230 }],
+      prefetch: null,
+      knowledge_tags: null,
+      oracle: null,
+    },
+  }
+}
+
 function readBody(req) {
   return new Promise((resolve) => {
     const chunks = []
@@ -272,14 +382,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/uploads' && method === 'POST') {
       if (DELAY_MS) await wait(DELAY_MS)
+      // V0.9.10：每次上传分配独立 image_id / 序号，多图上传时每张图各自识别
+      uploadSeq += 1
+      const imageId = `img_preview_${uploadSeq}`
+      uploads.set(imageId, uploadSeq)
       return json(res, {
-        image_id: CURRENT_IMAGE.id, image_uri: `/api/images/${CURRENT_IMAGE.id}`, width: CURRENT_IMAGE.w, height: CURRENT_IMAGE.h,
-        bytes: 84210, sha256: 'preview', phash: '9f2c4ab1e0d3c7aa', mime: 'image/jpeg', dedup_hit: false, duplicate_of: null,
+        image_id: imageId, image_uri: `/api/images/${imageId}`, image_src: `/api/images/${imageId}`, width: CURRENT_IMAGE.w, height: CURRENT_IMAGE.h,
+        bytes: 84210, sha256: `preview-${uploadSeq}`, phash: '9f2c4ab1e0d3c7aa', mime: 'image/jpeg', dedup_hit: false, duplicate_of: null,
         sample_id: null, sample_bound: false, cropped: url.searchParams.get('cropped') === 'true', auto_trimmed: false, normalize_ms: 42,
       })
     }
-    if (pathname === `/api/images/${CURRENT_IMAGE.id}/sign`) return json(res, { url: `/api/images/${CURRENT_IMAGE.id}`, expires_in: 0 })
+    if (pathname.match(/^\/api\/images\/[^/]+\/sign$/)) {
+      const id = pathname.split('/')[3]
+      return json(res, { url: `/api/images/${id}`, expires_in: 0 })
+    }
     if (pathname.startsWith('/api/images/')) {
+      // 任意预览图片 id 都返回同一张样本图（仅用于本地走查，不影响识别数据）
       const file = path.join(SAMPLES, CURRENT_IMAGE.file)
       if (!fs.existsSync(file)) { res.writeHead(404).end(); return }
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' })
@@ -287,30 +405,111 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/recognize' && method === 'POST') {
       if (DELAY_MS) await wait(DELAY_MS)
-      const task = { task_id: 'task_rec_preview', kind: 'recognize', status: 'succeeded', stage: '识别完成，等待确认', progress: 100, error: null, result_ready: true }
-      return json(res, { task_id: task.task_id, task })
+      // V0.9.10：每次识别分配独立 task_id；图片序号决定该图识别出几道题（PREVIEW_PLAN）
+      taskSeq += 1
+      const task_id = `task_rec_${taskSeq}`
+      const image_id = body.image_id || CURRENT_IMAGE.id
+      const imageIndex = uploads.get(image_id) || 1
+      const count = PLAN[imageIndex - 1] || 1
+      tasks.set(task_id, { task_id, image_id, imageIndex, polls: TASK_POLLS, questions: buildQuestions(imageIndex, count) })
+      const task = {
+        task_id, kind: 'recognize', status: TASK_POLLS > 0 ? 'running' : 'succeeded',
+        stage: TASK_POLLS > 0 ? '大模型识别题目与手写步骤' : '识别完成，等待确认',
+        progress: TASK_POLLS > 0 ? 30 : 100, error: null, result_ready: TASK_POLLS > 0 ? false : true,
+      }
+      // 注意：只有任务已终态才在响应里带 task（前端 completeTask 会把带 task 的结果当终态缓存，running 时只返回 task_id）
+      return json(res, TASK_POLLS > 0 ? { task_id } : { task_id, task })
     }
     if (pathname.startsWith('/api/tasks/')) {
-      return json(res, { task_id: pathname.split('/').pop(), kind: 'recognize', status: 'succeeded', stage: '完成', progress: 100, error: null, result_ready: true })
+      const id = pathname.split('/').pop()
+      const tk = tasks.get(id)
+      if (!tk) {
+        return json(res, { task_id: id, kind: 'recognize', status: 'succeeded', stage: '完成', progress: 100, error: null, result_ready: true })
+      }
+      if (tk.polls > 0) {
+        tk.polls -= 1
+        return json(res, { task_id: id, kind: 'recognize', status: 'running', stage: '大模型识别题目与手写步骤', progress: 60, error: null, result_ready: false })
+      }
+      return json(res, { task_id: id, kind: 'recognize', status: 'succeeded', stage: '识别完成，等待确认', progress: 100, error: null, result_ready: true })
     }
-    if (pathname.startsWith('/api/recognitions/')) return json(res, recognition)
-    if (pathname === '/api/solutions/confirm' && method === 'POST') {
+    if (pathname.match(/^\/api\/recognitions\/[^/]+\/knowledge-tags$/)) {
+      const id = pathname.split('/')[3]
+      return json(res, { task_id: id, state: 'ready', knowledge_points: ['二次函数', '对数不等式', '余弦定理'], tag_ids: [], source: 'model', confidence: 0.82, notice: null })
+    }
+    if (pathname.startsWith('/api/recognitions/')) {
+      const id = pathname.split('/').pop()
+      const tk = tasks.get(id)
+      if (tk) return json(res, buildRecognition(tk))
+      return json(res, { ...recognition, task_id: id })
+    }
+    if (pathname === '/api/direct-answers' && method === 'POST') {
+      // V0.9.10：选择题/填空题直接答案（只读生成，不写台账）
+      const tk = tasks.get(body.task_id)
+      const q = tk ? tk.questions.find((x) => x.sub_id === body.sub_id) : null
+      if (!q) return json(res, { error: { code: 'SUB_QUESTION_NOT_FOUND', message: '未找到该子题' } }, 404)
       return json(res, {
-        confirm_id: 'confirm_preview_001', task_id: recognition.task_id, confirmed_at: new Date().toISOString(), version: 1,
+        sub_id: q.sub_id,
+        question_type: q.question_type,
+        stem: q.stem_text,
+        options: q.options || [],
+        answer: q.question_type === 'single_choice' ? 'C' : '(1,3)',
+        analysis: q.question_type === 'single_choice' ? '集合 $A$ 有 3 个元素，子集个数为 $2^{3}=8$，选 C。' : '真数 $3-x>0$，得 $x<3$，定义域为 $(-\\infty,3)$。',
+        knowledge_points: ['集合', '子集个数'],
+        source: { type: 'model_solution', url: null, license_note: '模型直接给出，仅供参考' },
+        notice: null,
+        confidence: 0.9,
+        created_at: new Date().toISOString(),
+      })
+    }
+    if (pathname === '/api/solutions/confirm' && method === 'POST') {
+      // V0.9.10：每次确认独立 confirm_id，并记住对应的识别任务与子题
+      confirmSeq += 1
+      const confirm_id = `confirm_preview_${confirmSeq}`
+      confirms.set(confirm_id, { task_id: body.task_id || recognition.task_id, sub_id: body.sub_id || null, version: body.version || 1 })
+      const tk = tasks.get(body.task_id)
+      const q = tk && body.sub_id ? tk.questions.find((x) => x.sub_id === body.sub_id) : null
+      return json(res, {
+        confirm_id, task_id: body.task_id || recognition.task_id, confirmed_at: new Date().toISOString(), version: body.version || 1,
+        sub_id: body.sub_id || null,
         steps: (body.steps || []).map((s, i) => ({ idx: i + 1, text: s.text, latex: s.latex ?? null, included: s.included !== false })),
         student_note: body.student_note || '', edits: body.edits || [], excluded_marks: [], confirmed_by: USER.user_id,
+        stem: body.stem || (q ? q.stem_text : null) || null,
+        knowledge_points: body.knowledge_points || [],
       })
     }
     if (pathname === '/api/locate' && method === 'POST') return json(res, locate)
     if (pathname === '/api/grade' && method === 'POST') {
-      const task = { task_id: 'task_grade_preview', kind: 'grade', status: 'succeeded', stage: '批改完成', progress: 100, error: null, result_ready: true }
-      return json(res, { task_id: task.task_id, task })
+      // V0.9.10：确认并批改成功后生成一条独立批改记录，并追加到台账（未确认的题不会走到这里）
+      gradeSeq += 1
+      const task_id = `task_grade_preview_${gradeSeq}`
+      const c = confirms.get(body.confirm_id)
+      const tk = c ? tasks.get(c.task_id) : null
+      const q = tk && c?.sub_id ? tk.questions.find((x) => x.sub_id === c.sub_id) : null
+      const g = {
+        ...grade,
+        task_id,
+        provenance: { question_id: q ? `MOCK-${String(gradeSeq).padStart(3, '0')}` : 'M-EXP-003', source_type: 'model_solution', notice: null },
+      }
+      gradingsByTask.set(task_id, g)
+      if (q) {
+        ledgerRows.unshift({
+          grade_task_id: task_id, question_id: null, short_id: `M${String(gradeSeq).padStart(3, '0')}`, source_type: 'model_solution',
+          created_at: new Date().toISOString(), knowledge_points: [], stem: q.stem_text,
+          primary_label: '概念误用', first_error_step: 2, overall: 'wrong', mastery: 'reviewing', mastery_reason: '尚未开展费曼检验', mastery_probability: null,
+          next_due_at: isoIn(1), review_count: 0, overdue: false, pdf_id: null, pdf_status: null, copy_count: 0,
+        })
+      }
+      const task = { task_id, kind: 'grade', status: 'succeeded', stage: '批改完成', progress: 100, error: null, result_ready: true }
+      return json(res, { task_id, task })
     }
     if (pathname.startsWith('/api/gradings/') && pathname.endsWith('/derivation')) {
       return json(res, { derivation: locate.meta.derivation, note: '由自建题库标准解展开' })
     }
-    if (pathname.startsWith('/api/gradings/')) return json(res, grade)
-    if (pathname.startsWith('/api/records/')) return json(res, { ...grade, created_at: iso(0) })
+    if (pathname.startsWith('/api/gradings/')) {
+      const id = pathname.split('/').pop()
+      return json(res, gradingsByTask.get(id) || { ...grade, task_id: id })
+    }
+    if (pathname.startsWith('/api/records/')) return json(res, { ...(gradingsByTask.get(pathname.split('/').pop()) || grade), created_at: iso(0) })
     if (pathname === '/api/ledger') return json(res, ledgerResponse(url.searchParams))
     if (pathname.startsWith('/api/ledger/')) return json(res, ledgerDetail(pathname.split('/').pop()))
     if (pathname === '/api/review/today') {
@@ -351,6 +550,7 @@ const server = http.createServer(async (req, res) => {
       })
     }
     if (pathname === '/api/export') return json(res, { exported_at: new Date().toISOString(), user: USER })
+    if (pathname === '/api/pdf-capability') return json(res, { format: 'html' })
     if (pathname.startsWith('/api/pdf/')) {
       if (pathname === '/api/pdf/single' || pathname === '/api/pdf/bundle') {
         return json(res, { pdf_id: 'pdf_preview', status: 'ok', kind: 'single', scope_count: 1, pages: 2, bytes: 42000, generated_at: new Date().toISOString(), degraded: false, error: null })

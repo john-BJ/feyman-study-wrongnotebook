@@ -637,7 +637,8 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
             本题闭环完成：拍照 → 框选范围 → 大模型识别 → 确认 v{state.confirm?.version ?? 1} → 定位 → 首次批改。
           </div>
         </div>
-        {state.subQuestions.length > 1 && state.activeSubId && (
+        {/* V0.9.10：多题/多图批次里确认的单题，批改后可返回题目列表继续逐题确认其余题目 */}
+        {(state.activeBatchKey || (state.subQuestions.length > 1 && state.activeSubId)) && (
           <button className="btn" onClick={flow.backToMulti}>
             返回题目列表
           </button>

@@ -2,6 +2,35 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.12] - 2026-12-24
+
+基线 `0.9.11`。错题上传支持**单图 / 多图两种模式**；上传后自动识别图片内含几道题，识别到多题时页面顶部提供**题号圆圈导航**（参考小猿搜题，点圆圈跳转并定位到对应题号）；每道题单独展示识别结果，**逐题确认后才录入错题本**，未确认的题目不会写入台账。
+
+### 上传：单图 / 多图两种模式（`pages/UploadView.tsx`、`pages/BatchRecognizeView.tsx`）
+
+- 上传页顶部新增「单图上传 / 多图上传」切换：**单图模式**保持原流程（拍/选 1 张 → 框选题目范围 → 大模型识别 → 确认）；**多图模式**一次可选 2–9 张（`MAX_BATCH_IMAGES = 9`，超限直接提示并拦下），整图原样识别（不裁剪、不压缩），支持相册多选（`<input type="file" multiple>`）、拖拽多张、拍照 / 页内取景逐张添加。
+- 多图识别进度页 `pages/BatchRecognizeView.tsx`：逐张展示「等待中 / 上传中 N% / 识别中 · 阶段 / 完成 · 识别到 N 道题 / 失败（跳过并继续）」与总进度条；有图片失败时跳过继续，全部失败则回到上传页并保留错误提示（可重选）。
+
+### 多题汇总与题号圆圈导航（`pages/MultiResultView.tsx`、`styles/app.css`）
+
+- 单图多题（识别结果 `questions[] > 1`，或单题直答）与多图上传统一汇总为批次题目列表：按「图片顺序 → 图内阅读顺序」连续编号，并记录来源图片序号。
+- 题目数 > 1 时，页面顶部**吸顶**展示题号圆圈导航：点击圆圈平滑滚动定位到对应题目卡片（`scroll-margin-top` 避开吸顶条；滚到页底时高亮最后一道题），滚动时自动高亮当前题；已确认的题号变绿，直答题为虚线边框。
+- 每道题单独一张卡片展示识别结果：题号 / 题型 / 来源图（多图时）/ 题干 / 选项 / 手写步骤（不可辨认标「待核对」）/ 答案解析，工程字段收进「详情」折叠区。
+- 选择题 / 填空题（无手写步骤）继续走直答：自动生成答案与解析并标注「不写入错题本」；带手写步骤的题仍走确认 → 判分。
+
+### 逐题确认才录入错题本（`store/useFlow.ts`、`pages/ConfirmView.tsx`、`pages/GradeView.tsx`、`App.tsx`）
+
+- `useFlow` 新增 `batch / batchRun / batchConfirmed / activeBatchKey` 状态与 `pickFiles()`、`runBatchPipeline()`、`enterBatchQuestion()`；`finishGrade` 只在当前批次题批改成功时记为已确认（`batchConfirmed[key] = grade.task_id`）；`requestDirectAnswer` 改按 `${taskId}:${subId}` 缓存，避免多图批次里不同图的 `sub_id` 互相覆盖。
+- 卡片「确认这道题 →」进入确认页（页头显示「第 X 题 / 共 N 题」与来源图，可「← 返回题目列表」）；批改完成后留在批改台内联展示结果（`!state.activeBatchKey` 守卫，不跳 `/grade/:id`），底部「返回题目列表」回到批次列表继续处理其余题目。
+- 未点确认的题目不会产生任何确认 / 批改请求，不写入错题本台账；已确认题卡片显示「已确认 · 已录入错题本（批改号）」。
+- 单图单题解答题流程不变（直接进入确认页，批改后仍把 `task_id` 写进 URL）。
+
+### 本地预览与验证
+
+- `scripts/preview-mock.mjs`：每次上传 / 识别分配独立 `image_id` / `task_id`；`PREVIEW_PLAN="3,2"` 指定每张图识别出的题目数，`PREVIEW_TASK_POLLS=N` 模拟任务运行中（运行中只返回 `task_id`，终态才带 `task`）；补齐 `/api/direct-answers`、`/api/recognitions/:id/knowledge-tags`、`/api/pdf-capability`，批改成功后向台账追加对应题目行。
+- 新增 `scripts/qa-multiupload.ts`（本机 Edge/Chrome 无头 + `puppeteer.connect`）：**76/76** 通过 —— 单图多题（3 题：圆圈导航 3 个、点 3 跳转并高亮、逐题确认第 1/3 题、第 2 题直答不写入、台账只多 2 条且不含未确认题）、多图上传（2 张 → 进度页 → 6 题汇总、来源图标注、只确认第 4 题 → 已确认 1/4、其余题保持待确认）、单图单题回归、移动端 390px 无横向溢出、全流程无页面报错。
+- 回归：`tsc --noEmit`（web / server）、`vite build`、`tests/unit` 162/162、`test:v098` 46/46、`test:redo` 32/32 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.12`。
 ## [0.9.11] - 2026-12-24
 
 基线 `0.9.9`。本版包含：确认页快捷输入与防误触、导出可打印页一键「另存为 PDF」、以及《rdfz 站点异常排查报告-20261224》的异常 A / 异常 B 修复；三处 `package.json` 版本统一为 `0.9.11`（补齐 V0.9.9 遗漏的版本号）。

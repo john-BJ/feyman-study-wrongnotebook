@@ -7,6 +7,7 @@ import { UploadView } from './pages/UploadView'
 import { RedoUploadView } from './pages/RedoUploadView'
 import { RangeConfirmView } from './pages/RangeConfirmView'
 import { RecognizeView } from './pages/RecognizeView'
+import { BatchRecognizeView } from './pages/BatchRecognizeView'
 import { ConfirmView } from './pages/ConfirmView'
 import { GradeView } from './pages/GradeView'
 import { BankView } from './pages/BankView'
@@ -90,8 +91,9 @@ export default function App() {
   }
 
   // 批改完成后把 task_id 写进 URL：刷新/分享都能回到这道题（BUG-17）
+  // V0.9.10：多题/多图批次里确认的单题仍留在批改台内联展示，方便点「返回题目列表」继续处理其余待确认题目
   useEffect(() => {
-    if (state.phase === 'graded' && state.grade?.task_id && route.name === 'flow') {
+    if (state.phase === 'graded' && state.grade?.task_id && route.name === 'flow' && !state.activeBatchKey) {
       navigate(`/grade/${state.grade.task_id}`, { silent: true })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -366,7 +368,8 @@ export default function App() {
 
             {state.phase === 'upload' && (state.redoOf ? <RedoUploadView flow={flow} /> : <UploadView flow={flow} />)}
             {state.phase === 'ranging' && <RangeConfirmView flow={flow} />}
-            {state.phase === 'recognizing' && <RecognizeView flow={flow} />}
+            {state.phase === 'recognizing' &&
+              (state.batchRun ? <BatchRecognizeView flow={flow} /> : <RecognizeView flow={flow} />)}
 
             {state.phase === 'grading' && (
               <div className="panel progress-wrap" style={{ textAlign: 'center' }}>

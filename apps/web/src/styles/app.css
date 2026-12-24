@@ -3469,3 +3469,331 @@ input.field.latex {
     bottom: -13px;
   }
 }
+
+/* ===================== V0.9.10：多图上传 / 题号圆圈导航 / 逐题确认 ===================== */
+.upload-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper-2);
+}
+
+.upload-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: calc(var(--r-md) - 2px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: background 0.18s var(--ease-out), color 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
+}
+
+.upload-mode-btn strong {
+  font-size: 14px;
+}
+
+.upload-mode-btn small {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+
+.upload-mode-btn:hover {
+  color: var(--ink);
+}
+
+.upload-mode-btn.active {
+  background: #fffdf8;
+  border-color: var(--line-strong);
+  color: var(--accent);
+  box-shadow: var(--shadow-1);
+}
+
+.upload-mode-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.upload-panel .dropzone .banner {
+  margin-top: 12px;
+  text-align: left;
+}
+
+@media (max-width: 479px) {
+  .upload-mode {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 多图上传进度 */
+.batch-run-list {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 8px;
+}
+
+.batch-run-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  min-width: 0;
+}
+
+.batch-run-item.status-done {
+  border-color: rgba(47, 107, 79, 0.35);
+}
+
+.batch-run-item.status-failed {
+  border-color: rgba(163, 58, 42, 0.35);
+  background: var(--err-soft);
+}
+
+.batch-run-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--paper-3);
+}
+
+.batch-run-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.batch-run-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.batch-run-meta .hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-run-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .batch-run-item {
+    flex-wrap: wrap;
+  }
+
+  .batch-run-status {
+    width: 100%;
+    padding-left: 54px;
+  }
+}
+
+/* 题号圆圈导航（参考小猿搜题）：页面顶部吸顶，点击跳转并定位到对应题号 */
+.qnav {
+  position: sticky;
+  top: calc(var(--topbar-h) + 6px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: rgba(255, 253, 248, 0.94);
+  backdrop-filter: saturate(140%) blur(10px);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-1);
+}
+
+.qnav-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  letter-spacing: 0.08em;
+}
+
+.qnav-dots {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px;
+  scrollbar-width: none;
+}
+
+.qnav-dots::-webkit-scrollbar {
+  display: none;
+}
+
+.qnav-dot {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-2);
+  background: var(--paper-2);
+  border: 1.5px solid var(--line-strong);
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-out), background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.qnav-dot:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.qnav-dot:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.qnav-dot.direct {
+  border-style: dashed;
+}
+
+.qnav-dot.done {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.qnav-dot.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fdf9f2;
+  transform: scale(1.08);
+  box-shadow: 0 2px 8px rgba(153, 60, 29, 0.3);
+}
+
+.qnav-dot.done.active {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.qnav-count {
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 479px) {
+  .qnav-count {
+    display: none;
+  }
+
+  .qnav-dot {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+  }
+}
+
+/* 题目识别结果卡片：逐题展示识别结果 + 逐题确认后录入错题本 */
+.qresult {
+  display: grid;
+  gap: 12px;
+}
+
+.qresult > .panel {
+  margin: 0;
+}
+
+.qresult .banner {
+  margin: 0;
+}
+
+.qcard {
+  scroll-margin-top: calc(var(--topbar-h) + 78px);
+  display: grid;
+  gap: 10px;
+  transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
+}
+
+.qcard-done {
+  border-color: rgba(47, 107, 79, 0.45);
+  background: linear-gradient(180deg, #fffdf8, #f7faf6);
+}
+
+.qcard-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qcard-no {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.qcard-done .qcard-no {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.qcard-stem {
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.qcard-direct,
+.qcard-steps {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  background: var(--paper);
+}
+
+.qcard-steplist {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  line-height: 1.85;
+  font-size: 14px;
+}
+
+.qcard-step-low {
+  color: var(--ink-3);
+}

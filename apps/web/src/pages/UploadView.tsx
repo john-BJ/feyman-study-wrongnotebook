@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { FlowApi } from '../store/useFlow'
+import { MAX_BATCH_IMAGES, type FlowApi } from '../store/useFlow'
 import { assetUrl } from '../lib/api'
 import { Badge, Banner, Spinner } from '../components/ui'
 import { CameraCapture, canLiveCapture } from '../features/capture/CameraCapture'
@@ -21,9 +21,12 @@ export function UploadView({ flow }: { flow: FlowApi }) {
   const { state } = flow
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
+  const multiRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [liveOpen, setLiveOpen] = useState(false)
   const [liveOk] = useState(canLiveCapture)
+  /** V0.9.10：单图上传（保持原流程：框选范围 → 识别）/ 多图上传（一次多张 → 整图自动识别 → 逐题确认） */
+  const [mode, setMode] = useState<'single' | 'multi'>('single')
 
   // 上传或识别失败：照片与已上传结果保留，一键「重新上传并识别 / 重新识别」
   const recovering = Boolean(state.prepared) && (Boolean(state.error) || Boolean(state.uploadMeta))
@@ -35,11 +38,36 @@ export function UploadView({ flow }: { flow: FlowApi }) {
         <h1>拍下这道错题，剩下的交给它</h1>
         <p className="hint">
           选一张含题目和解答的照片 → 原图直传（不裁剪、不压缩） → <strong>框选确认题目范围</strong> → 大模型识别题干、公式与手写步骤 → 由你确认后进入批改。
+          也支持<strong>多图上传</strong>：一次选多张整图自动识别，识别到多道题时按题号圆圈跳转，逐题确认后才录入错题本。
         </p>
       </header>
 
       <div className="upload-grid">
         <section className="panel upload-panel">
+          {/* V0.9.10：单图上传 / 多图上传 两种模式 */}
+          <div className="upload-mode" role="tablist" aria-label="上传方式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'single'}
+              className={`upload-mode-btn${mode === 'single' ? ' active' : ''}`}
+              onClick={() => setMode('single')}
+            >
+              <strong>单图上传</strong>
+              <small>拍/选 1 张 → 框选题目范围 → 识别</small>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'multi'}
+              className={`upload-mode-btn${mode === 'multi' ? ' active' : ''}`}
+              onClick={() => setMode('multi')}
+            >
+              <strong>多图上传</strong>
+              <small>一次选多张 → 自动识别每张图里有几道题</small>
+            </button>
+          </div>
+
           {state.error && (
             <Banner tone="err">
               <strong>{state.error.title}</strong>
@@ -93,41 +121,85 @@ export function UploadView({ flow }: { flow: FlowApi }) {
                 onDrop={(e) => {
                   e.preventDefault()
                   setDragging(false)
-                  const f = e.dataTransfer.files?.[0]
-                  if (f) void flow.pickFile(f, state.isExam)
+                  const dropped = Array.from(e.dataTransfer.files ?? [])
+                  if (mode === 'multi') {
+                    if (dropped.length) void flow.pickFiles(dropped, state.isExam)
+                  } else {
+                    const f = dropped[0]
+                    if (f) void flow.pickFile(f, state.isExam)
+                  }
                 }}
               >
-                <div className="entry-grid">
-                  <button
-                    className="entry-card entry-primary"
-                    onClick={() => cameraRef.current?.click()}
-                  >
-                    <span className="entry-icon">
-                      <CameraIcon size={24} />
-                    </span>
-                    <span className="entry-text">
-                      <strong>拍照录入</strong>
-                      <small>打开相机，拍下题目与你的解答</small>
-                    </span>
-                    <ArrowRightIcon size={20} />
-                  </button>
-                  <button
-                    className="entry-card entry-secondary"
-                    onClick={() => galleryRef.current?.click()}
-                  >
-                    <span className="entry-icon">
-                      <GalleryIcon size={24} />
-                    </span>
-                    <span className="entry-text">
-                      <strong>从相册选择</strong>
-                      <small>相册照片、截图或作业</small>
-                    </span>
-                    <ArrowRightIcon size={20} />
-                  </button>
-                </div>
+                {mode === 'single' ? (
+                  <div className="entry-grid">
+                    <button
+                      className="entry-card entry-primary"
+                      onClick={() => cameraRef.current?.click()}
+                    >
+                      <span className="entry-icon">
+                        <CameraIcon size={24} />
+                      </span>
+                      <span className="entry-text">
+                        <strong>拍照录入</strong>
+                        <small>打开相机，拍下题目与你的解答</small>
+                      </span>
+                      <ArrowRightIcon size={20} />
+                    </button>
+                    <button
+                      className="entry-card entry-secondary"
+                      onClick={() => galleryRef.current?.click()}
+                    >
+                      <span className="entry-icon">
+                        <GalleryIcon size={24} />
+                      </span>
+                      <span className="entry-text">
+                        <strong>从相册选择</strong>
+                        <small>相册照片、截图或作业</small>
+                      </span>
+                      <ArrowRightIcon size={20} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="entry-grid">
+                    <button
+                      className="entry-card entry-primary"
+                      onClick={() => multiRef.current?.click()}
+                    >
+                      <span className="entry-icon">
+                        <GalleryIcon size={24} />
+                      </span>
+                      <span className="entry-text">
+                        <strong>选择多张图片</strong>
+                        <small>一次最多 {MAX_BATCH_IMAGES} 张，整图自动识别</small>
+                      </span>
+                      <ArrowRightIcon size={20} />
+                    </button>
+                    <button
+                      className="entry-card entry-secondary"
+                      onClick={() => cameraRef.current?.click()}
+                    >
+                      <span className="entry-icon">
+                        <CameraIcon size={24} />
+                      </span>
+                      <span className="entry-text">
+                        <strong>拍一张添加</strong>
+                        <small>拍下整页或单题，拍完即开始识别</small>
+                      </span>
+                      <ArrowRightIcon size={20} />
+                    </button>
+                  </div>
+                )}
+
+                {mode === 'multi' && (
+                  <Banner tone="info">
+                    <strong>多图上传：</strong>整图原样识别（不裁剪、不压缩），每张图会自动判断包含几道题；全部识别完成后按题号汇总到同一页，可点题号圆圈跳转，逐题确认后才录入错题本，未确认的题目不会写入台账。
+                  </Banner>
+                )}
 
                 <div className="drag-hint">
-                  桌面端可直接把图片拖到这里 · JPG / PNG / WebP · 单张 ≤ 12MB
+                  {mode === 'multi'
+                    ? `桌面端可一次把多张图片拖到这里（最多 ${MAX_BATCH_IMAGES} 张） · JPG / PNG / WebP · 单张 ≤ 12MB`
+                    : '桌面端可直接把图片拖到这里 · JPG / PNG / WebP · 单张 ≤ 12MB'}
                   {liveOk && (
                     <>
                       {' · '}
@@ -146,7 +218,10 @@ export function UploadView({ flow }: { flow: FlowApi }) {
                   hidden
                   onChange={(e) => {
                     const f = e.target.files?.[0]
-                    if (f) void flow.pickFile(f, state.isExam)
+                    if (f) {
+                      if (mode === 'multi') void flow.pickFiles([f], state.isExam)
+                      else void flow.pickFile(f, state.isExam)
+                    }
                     e.target.value = ''
                   }}
                 />
@@ -158,6 +233,20 @@ export function UploadView({ flow }: { flow: FlowApi }) {
                   onChange={(e) => {
                     const f = e.target.files?.[0]
                     if (f) void flow.pickFile(f, state.isExam)
+                    e.target.value = ''
+                  }}
+                />
+                {/* V0.9.10 多图上传：相册多选（最多 MAX_BATCH_IMAGES 张） */}
+                <input
+                  ref={multiRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  data-testid="multi-input"
+                  hidden
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? [])
+                    if (files.length) void flow.pickFiles(files, state.isExam)
                     e.target.value = ''
                   }}
                 />
@@ -241,7 +330,8 @@ export function UploadView({ flow }: { flow: FlowApi }) {
         onClose={() => setLiveOpen(false)}
         onUse={(f) => {
           setLiveOpen(false)
-          void flow.pickFile(f, state.isExam)
+          if (mode === 'multi') void flow.pickFiles([f], state.isExam)
+          else void flow.pickFile(f, state.isExam)
         }}
       />
     </div>
