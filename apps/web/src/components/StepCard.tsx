@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { MathMaybe, MathText, Tex } from './Tex'
+import { isDuplicateFormula } from '../lib/mixed'
 import { Badge } from './ui'
 import type { EditableStep } from '../store/useFlow'
 
@@ -68,7 +69,7 @@ export function StepCard({
               {step.text ? <MathText text={step.text} /> : step.latex ? null : '（未填写文字）'}
             </span>
           </div>
-          {step.latex && (
+          {step.latex && !isDuplicateFormula(step.text, step.latex) && (
             <div className="step-formula-preview">
               <Tex latex={step.latex} />
             </div>

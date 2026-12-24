@@ -311,3 +311,30 @@ export function stripMathDelims(input: string | null | undefined): string {
   }
   return s
 }
+
+/* ----------------------- 步骤文字与公式预览去重 ----------------------- */
+
+/**
+ * 判断「公式预览（latex）」是不是把步骤文字原样又写了一遍。
+ * 模型偶尔会把整句中文连同公式一起填进 latex（如 `因为\ 0.3<0.5，\ 所以\ 2^{0.3}>2^{0.5}`），
+ * 默认层再把 latex 渲染一遍，就会出现同一句话上下重复两行。
+ * 比较时把两边的括号 / 空格 / 全半角标点抹平：文字侧 `2^{0.3}` 与 LaTeX 可读化后的 `2^(0.3)` 视为同一串。
+ */
+export function isDuplicateFormula(text: string | null | undefined, latex: string | null | undefined): boolean {
+  const a = compactForCompare(String(text ?? ''))
+  const b = compactForCompare(humanizeLatex(stripMathDelims(latex ?? '')))
+  if (!a || !b) return false
+  return a === b || a.includes(b) || b.includes(a)
+}
+
+function compactForCompare(s: string): string {
+  return s
+    .replace(/第\s*\d+\s*步\s*[:：]?/g, '')
+    .replace(/[()（）{}]/g, '')
+    .replace(/\s+/g, '')
+    .replace(/，/g, ',')
+    .replace(/；/g, ';')
+    .replace(/：/g, ':')
+    .replace(/[“”"'‘’]/g, '')
+    .toLowerCase()
+}
