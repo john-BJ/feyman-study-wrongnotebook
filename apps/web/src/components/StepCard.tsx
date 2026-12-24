@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MathMaybe, MathText, Tex } from './Tex'
 import { isDuplicateFormula } from '../lib/mixed'
 import { Badge } from './ui'
@@ -139,6 +139,18 @@ export function StepCard({
   const textRef = useRef<HTMLTextAreaElement>(null)
   const latexRef = useRef<HTMLInputElement>(null)
   const [splitMode, setSplitMode] = useState(false)
+  /** 插入快捷片段后待恢复的光标位置：等受控输入框重渲染把新值写进 DOM 后再定位 */
+  const pendingCaret = useRef<{ field: 'text' | 'latex'; pos: number } | null>(null)
+
+  useEffect(() => {
+    const p = pendingCaret.current
+    if (!p) return
+    pendingCaret.current = null
+    const el = p.field === 'latex' ? latexRef.current : textRef.current
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(p.pos, p.pos)
+  }, [step.text, step.latex])
 
   const conflict = step.conflict
   const resolved = Boolean(step.resolvedChoice)
@@ -147,6 +159,7 @@ export function StepCard({
 
   /** 在光标处插入片段（步骤文字 / 公式两个输入框共用）：有选区就包住选区，无选区按 caret 决定光标落在花括号内还是末尾 */
   function insertIntoField(
+    field: 'text' | 'latex',
     el: HTMLInputElement | HTMLTextAreaElement | null,
     cur: string,
     sn: LatexSnippet,
@@ -156,20 +169,16 @@ export function StepCard({
     const end = el?.selectionEnd ?? cur.length
     const sel = cur.slice(start, end)
     const next = cur.slice(0, start) + sn.before + sel + sn.after + cur.slice(end)
-    apply(next)
     let caret: number
     if (sel) caret = start + sn.before.length + sel.length + sn.after.length
     else if (sn.caret === 'end') caret = start + sn.before.length + sn.after.length
     else caret = start + sn.before.length
-    requestAnimationFrame(() => {
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(caret, caret)
-    })
+    pendingCaret.current = { field, pos: caret }
+    apply(next)
   }
 
-  const insertLatex = (sn: LatexSnippet) => insertIntoField(latexRef.current, step.latex ?? '', sn, onLatex)
-  const insertText = (sn: LatexSnippet) => insertIntoField(textRef.current, step.text, sn, onText)
+  const insertLatex = (sn: LatexSnippet) => insertIntoField('latex', latexRef.current, step.latex ?? '', sn, onLatex)
+  const insertText = (sn: LatexSnippet) => insertIntoField('text', textRef.current, step.text, sn, onText)
 
   return (
     <div
