@@ -60,7 +60,9 @@ export function StepCard({
       <div className="step-row">
         <span className="step-no">{position}</span>
         <div className="step-row-main">
-          <div className="step-line">
+          {/* 注意：这里不能用 .step-line——那个类名属于顶部 Stepper 的连接线（height:1px），
+              会串到步骤文字上把整行压成 1px 高、与下方的公式预览重叠成一团。 */}
+          <div className="step-text">
             <span className="step-prefix">第 {position} 步：</span>
             <span className="step-row-text">
               {step.text ? <MathText text={step.text} /> : step.latex ? null : '（未填写文字）'}

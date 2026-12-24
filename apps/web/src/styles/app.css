@@ -2603,7 +2603,8 @@ input.field.latex {
   min-width: 0;
 }
 
-.step-line {
+/* 步骤默认层文字行：类名用 .step-text 避开顶部 Stepper 的 .step-line（height:1px 连接线） */
+.step-text {
   font-size: 14px;
   line-height: 1.75;
   color: var(--ink);
@@ -2612,7 +2613,7 @@ input.field.latex {
   word-break: break-word;
 }
 
-.step-line .katex {
+.step-text .katex {
   white-space: normal;
 }
 
