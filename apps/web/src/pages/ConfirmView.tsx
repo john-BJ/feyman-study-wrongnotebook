@@ -71,6 +71,11 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
     if (window.confirm('返回后会放弃本次识别结果与已做的修改，重新拍照/选图。确定返回？')) flow.reset()
   }
 
+  /** 复做：返回复做页重拍这次作答（保留复做模式与原题上下文） */
+  function goBackToRedoUpload() {
+    if (window.confirm('返回后会放弃本次识别结果与已做的修改，回到复做页重拍这次作答。确定返回？')) flow.resetUpload()
+  }
+
   // Ctrl+Z / ⌘Z：撤销上一步步骤编辑（受控输入框原生撤销不可靠，统一走快照撤销）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -207,7 +212,11 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
             </div>
           )}
           <div className="steps-head">
-            <PanelHead eyebrow="回显确认" title="②b 回显确认" sub="全链路仅此一次人工确认" />
+            <PanelHead
+              eyebrow={state.redoOf ? '复做 · 步骤确认' : '回显确认'}
+              title={state.redoOf ? '核对 AI 重新识别出的复做步骤' : '②b 回显确认'}
+              sub="全链路仅此一次人工确认"
+            />
             <div className="row">
               <Badge tone="neutral">{included.length} 步计入</Badge>
               {conflicts.length > 0 && (
@@ -217,6 +226,13 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
               )}
             </div>
           </div>
+
+          {state.redoOf && (
+            <Banner tone="info">
+              复做模式：下面是 AI 从你这次作答照片<strong>重新识别</strong>出的解题步骤。核对并改好后点确认，
+              将按节点逐条判题（错一步复习间隔重置回第 1 天）。
+            </Banner>
+          )}
 
           <Banner tone="info">
             左边原图、右边识别文本。这里的「一步」已按你的书写逻辑合并（识别先把整页写全，再分步）。
@@ -379,7 +395,11 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
 
           <div className="actionbar">
             <div style={{ flex: 1, minWidth: 180 }}>
-              <div className="hint">确认后生成确认结果，带确认时间戳；下游批改只认这份数据。</div>
+              <div className="hint">
+                {state.redoOf
+                  ? '确认后将按节点逐条判题，错一步复习间隔重置回第 1 天。'
+                  : '确认后生成确认结果，带确认时间戳；下游批改只认这份数据。'}
+              </div>
               {unresolvedConflicts.length > 0 && (
                 <div className="hint" style={{ color: 'var(--warn)' }}>
                   还有 {unresolvedConflicts.length} 处冲突未裁定（第 {unresolvedConflicts.join('、')} 步）
@@ -391,8 +411,12 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
                 </div>
               )}
             </div>
-            <button className="btn" onClick={goBackToUpload} title="放弃本次识别与修改，重新拍照/选图">
-              ← 返回重拍/重选
+            <button
+              className="btn"
+              onClick={state.redoOf ? goBackToRedoUpload : goBackToUpload}
+              title={state.redoOf ? '放弃本次识别与修改，回到复做页重拍这次作答' : '放弃本次识别与修改，重新拍照/选图'}
+            >
+              {state.redoOf ? '← 重拍这次作答' : '← 返回重拍/重选'}
             </button>
             {!askConfirm ? (
               <button
@@ -400,12 +424,14 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
                 disabled={!canConfirm}
                 onClick={() => setAskConfirm(true)}
               >
-                确认无误，进入批改
+                {state.redoOf ? '确认无误，开始复做判题' : '确认无误，进入批改'}
               </button>
             ) : (
               <>
                 <span className="hint" style={{ color: 'var(--ink-2)' }}>
-                  确认后将立即提交并开始批改；误点了可在批改中页返回本页。
+                  {state.redoOf
+                    ? '确认后将立即提交并按节点逐条判题；误点了可在复做判题中页返回本页。'
+                    : '确认后将立即提交并开始批改；误点了可在批改中页返回本页。'}
                 </span>
                 <button className="btn" onClick={() => setAskConfirm(false)}>
                   返回再检查
@@ -418,7 +444,7 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
                     void flow.confirmSolution(note)
                   }}
                 >
-                  确认提交，开始批改
+                  {state.redoOf ? '确认提交，开始复做判题' : '确认提交，开始批改'}
                 </button>
               </>
             )}
@@ -434,7 +460,9 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
                 ? `还有 ${unresolvedConflicts.length} 处冲突未裁定`
                 : included.length === 0
                   ? '至少保留 1 个步骤'
-                  : '确认后生成确认结果'}
+                  : state.redoOf
+                    ? '确认后按节点逐条判题'
+                    : '确认后生成确认结果'}
             </div>
             <button
               className="btn btn-primary"
@@ -446,7 +474,7 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
           </>
         ) : (
           <>
-            <div className="hint">确认提交后立即进入批改</div>
+            <div className="hint">{state.redoOf ? '确认提交后立即开始复做判题' : '确认提交后立即进入批改'}</div>
             <button className="btn" onClick={() => setAskConfirm(false)}>
               返回检查
             </button>

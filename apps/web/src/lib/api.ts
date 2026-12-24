@@ -1,4 +1,4 @@
-import type { BankFacets, ConfirmedSolution, ConfirmedStep, EditLog, GradeResult, LocateResult, Meta, Question, RecognizeResult, SubjectGraph, TaskState } from './types'
+import type { BankFacets, ConfirmedSolution, ConfirmedStep, EditLog, GradeResult, LocateResult, Meta, Question, RecognizeResult, RedoContext, SubjectGraph, TaskState } from './types'
 import { identitySignal, identityVersion, invalidateIdentity, lessonUrl, requestPlatformLogin, subscribeIdentity } from './identity'
 import { withInstanceRetry } from './transient'
 
@@ -296,6 +296,9 @@ export const api = {
     return request<RecordsResponse>(`/records?${query}`)
   },
   record: (task_id: string) => request<GradeResult & { created_at: string }>(`/records/${encodeURIComponent(task_id)}`),
+  /** V0.9.9 复做引导上下文：原题照片/题干/知识点/上次错步（只读，不含标准解） */
+  redoContext: (gradeTaskId: string) =>
+    request<RedoContext>(`/gradings/${encodeURIComponent(gradeTaskId)}/redo-context`),
   modelsHealth: () => request<ModelsHealth>('/models/health'),
   ledger: (params: { labels?: string[]; state?: string; days?: number; limit?: number; offset?: number } = {}) => {
     const query = new URLSearchParams()

@@ -41,7 +41,7 @@
 
 - 新增 `scripts/qa-redo-host.ts`（`pnpm run test:redo`）**32/32**：宿主模式端到端造一条批改记录（上传 → 识别 → 确认 → 批改）后校验 redo-context（题干、`/api/images/:id`、知识点、复习信息、无标准解字段、无 notice）；原题照片地址可访问且为图片；插入一次 attempt 后 `attempt_count=1`、`last_overall` 更新；缺失与非本人记录 404；前端复做入口/引导/重试/全链路文案静态约束。
 - `pnpm typecheck`、`pnpm build`（页面标题 `错题本 · 费曼融合 V0.9.9`）、`pnpm check:secrets` 通过。
-- 回归：`verify:rdfz` 16/16、`test:v098` 46/46、`test:unit` 149/149、`test:dual` 21/21、`test:profiles` 26/26、`test:pdf` 32/32、`test:bank:host` 12/12、`test:archive` 17/17、`test:templates` 23/23、`test:symbols` 7/8（通过线 ≥6）、`test:modes` 5/5、`test:api:gateway` 28/28、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy`（`MODEL_MODE=platform`）28/28、`test:similar` / `test:similar-online` 通过。
+- 回归：`verify:rdfz` 16/16、`test:v098` 46/46、`test:unit` 159/159（含本版 `bank-filter` / `vision-effort-v099` 单测）、`test:dual` 21/21、`test:profiles` 26/26、`test:pdf` 32/32、`test:bank:host` 26/26、`test:archive` 17/17、`test:templates` 23/23、`test:symbols` 7/8（通过线 ≥6）、`test:modes` 5/5、`test:api:gateway` 28/28、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy`（`MODEL_MODE=platform`）28/28、`test:similar` / `test:similar-online` 通过。
 - 版本号：根 `package.json`、`apps/server/package.json`、`apps/web/package.json` → `0.9.9`；`README.md` 徽章/当前版本/新增「V0.9.9 复做模式改造」节/使用说明/测试命令同步更新；`pnpm-lock.yaml` 不记录根版本，无需变更。
 - **线上**：需人工在 rdfz.ai 平台用 `pnpm build` 产物重新发布课件后体验复做入口。
 

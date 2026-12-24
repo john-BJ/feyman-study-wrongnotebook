@@ -16,6 +16,7 @@ import type {
   RemovedMark,
   PrefetchSnapshot,
   KnowledgeTagResult,
+  RedoContext,
   SubQuestion,
   TaskState,
 } from '../lib/types'
@@ -176,7 +177,15 @@ const EMPTY: FlowState = {
     wrongSteps: [],
     redoBaseline: null,
   undoStack: [],
+  redoContext: null,
   toast: null,
+}
+
+/** 复做引导上下文加载态（原题照片/题干/知识点/上次错步） */
+export interface RedoContextLoad {
+  loading: boolean
+  data: RedoContext | null
+  error: string | null
 }
 
 export interface FlowState {
@@ -224,6 +233,8 @@ export interface FlowState {
   redoBaseline: { skeleton: import('../lib/types').SkeletonStep[]; method: string; wrongSteps: number[] } | null
   /** 确认页步骤编辑撤销栈（最多 30 步） */
   undoStack: UndoEntry[]
+  /** V0.9.9 复做引导：进入复做后先拉原题上下文（照片 + 题干 + 知识点 + 上次错步），不含标准解 */
+  redoContext: RedoContextLoad | null
   /** 轻量提示（标记保存失败等），由 App 顶部/底部 toast 呈现 */
   toast: string | null
 }
@@ -1093,35 +1104,84 @@ export function useFlow() {
 
   /* -------------------------------- 重置 -------------------------------- */
 
-  const startRedo = useCallback((gradeTaskId: string) => {
+  /** V0.9.9：拉取复做原题上下文（只读）；失败可重试，不阻塞上传复做过程 */
+  const loadRedoContext = useCallback(async (gradeTaskId: string) => {
+    setState((s) =>
+      s.redoOf === gradeTaskId
+        ? { ...s, redoContext: { loading: true, data: s.redoContext?.data ?? null, error: null } }
+        : s,
+    )
+    try {
+      const data = await withInstanceRetry(() => api.redoContext(gradeTaskId))
+      setState((s) => (s.redoOf === gradeTaskId ? { ...s, redoContext: { loading: false, data, error: null } } : s))
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '原题信息加载失败'
+      setState((s) =>
+        s.redoOf === gradeTaskId ? { ...s, redoContext: { loading: false, data: null, error: message } } : s,
+      )
+    }
+  }, [])
+
+  const reloadRedoContext = useCallback(() => {
+    if (state.redoOf) void loadRedoContext(state.redoOf)
+  }, [loadRedoContext, state.redoOf])
+
+  const startRedo = useCallback(
+    (gradeTaskId: string) => {
+      runSeqRef.current += 1
+      if (preparedRef.current) URL.revokeObjectURL(preparedRef.current.url)
+      preparedRef.current = null
+      setState((s) => ({
+        ...EMPTY,
+        meta: s.meta,
+        phase: 'upload',
+        redoOf: gradeTaskId,
+        redoContext: { loading: true, data: null, error: null },
+      }))
+      void loadRedoContext(gradeTaskId)
+      // 复做/复习进入时：若上一轮存在 wrong_steps，保留 AI 步骤与红底标记作为对照提示
+      void withInstanceRetry(() => api.record(gradeTaskId))
+        .then((rec: any) => {
+          const ws: number[] = Array.isArray(rec?.wrong_steps)
+            ? rec.wrong_steps.filter((n: unknown) => typeof n === 'number' && Number.isInteger(n))
+            : []
+          setState((s) =>
+            s.redoOf === gradeTaskId
+              ? {
+                  ...s,
+                  wrongSteps: ws,
+                  redoBaseline:
+                    ws.length > 0
+                      ? {
+                          skeleton: Array.isArray(rec?.skeleton) ? rec.skeleton : [],
+                          method: String(rec?.method ?? ''),
+                          wrongSteps: ws,
+                        }
+                      : null,
+                }
+              : s,
+          )
+        })
+        .catch(() => undefined)
+    },
+    [loadRedoContext],
+  )
+
+  /** V0.9.9：复做中重拍/重选这次作答——保留复做模式与原题上下文，只清空本次照片与识别结果 */
+  const resetUpload = useCallback(() => {
     runSeqRef.current += 1
     if (preparedRef.current) URL.revokeObjectURL(preparedRef.current.url)
     preparedRef.current = null
-    setState((s) => ({ ...EMPTY, meta: s.meta, phase: 'upload', redoOf: gradeTaskId }))
-    // 复做/复习进入时：若上一轮存在 wrong_steps，保留 AI 步骤与红底标记作为对照提示
-    void withInstanceRetry(() => api.record(gradeTaskId))
-      .then((rec: any) => {
-        const ws: number[] = Array.isArray(rec?.wrong_steps)
-          ? rec.wrong_steps.filter((n: unknown) => typeof n === 'number' && Number.isInteger(n))
-          : []
-        setState((s) =>
-          s.redoOf === gradeTaskId
-            ? {
-                ...s,
-                wrongSteps: ws,
-                redoBaseline:
-                  ws.length > 0
-                    ? {
-                        skeleton: Array.isArray(rec?.skeleton) ? rec.skeleton : [],
-                        method: String(rec?.method ?? ''),
-                        wrongSteps: ws,
-                      }
-                    : null,
-              }
-            : s,
-        )
-      })
-      .catch(() => undefined)
+    setState((s) => ({
+      ...EMPTY,
+      meta: s.meta,
+      phase: 'upload',
+      redoOf: s.redoOf,
+      redoBaseline: s.redoBaseline,
+      redoContext: s.redoContext,
+      wrongSteps: s.wrongSteps,
+      toast: null,
+    }))
   }, [])
 
   /** 刷新/直达链接时按 task_id 复原批改页（BUG-17） */
@@ -1252,8 +1312,10 @@ export function useFlow() {
     enterSubQuestion,
     backToMulti,
     reset,
+    resetUpload,
     clearError,
     startRedo,
+    reloadRedoContext,
     hydrateFromTask,
   }
 }

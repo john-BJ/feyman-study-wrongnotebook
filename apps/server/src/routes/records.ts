@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { requireOwner } from '../owner'
 import { gradeConfirmed } from '../grade/service'
+import { signImagePath } from '../lib/image-sign'
 import { newId, nowIso } from '../lib/util'
 import { repo } from '../store/db'
 import { ERROR_LABELS } from '../types'
@@ -58,6 +59,52 @@ export default async function recordRoutes(app: FastifyInstance) {
       confirm_id: g.confirm_id,
       source: g.source ?? 'ocr',
       copied_from: g.copied_from ?? null,
+    }
+  })
+
+  /**
+   * 复做引导上下文（V0.9.9）：进入复做模式时展示「原题」——原题照片、题干、知识点与上次错步。
+   * 只读；不返回标准解/骨架/答案，避免复做前看到解法。老记录缺图或缺题干时返回 null 与 notice，前端照常可上传复做过程。
+   */
+  app.get('/api/gradings/:task_id/redo-context', async (req) => {
+    const { err } = await import('../lib/errors')
+    const user = requireOwner(req)
+    const { task_id } = req.params as { task_id: string }
+    const g = repo.getGrading(task_id)
+    if (!g || g.owner_id !== user.user_id) throw err.notFound('批改记录')
+
+    const sol = repo.getConfirmation(g.confirm_id)
+    const loc = sol ? repo.getLocate(sol.confirm_id) : undefined
+    const rec = sol ? repo.getRecognition(sol.task_id) : undefined
+    const sub = sol?.sub_id
+      ? (rec?.questions ?? []).find((q) => q.sub_id === sol.sub_id)
+      : rec?.questions?.[0]
+    const ocrStem = (rec?.channel_ocr?.stem ?? []).map((b) => b.text ?? '').join('')
+    const stem = String(loc?.stem || sol?.stem || sub?.stem_text || ocrStem || '')
+      .trim()
+      .slice(0, 2000)
+    const img = rec?.image_id ? repo.getImageOwned(rec.image_id, user.user_id) : undefined
+    const attempts = repo.listAttempts(user.user_id, task_id)
+    const schedule = repo.getSchedule(task_id)
+    const kp = loc?.knowledge_points?.length
+      ? loc.knowledge_points
+      : sol?.knowledge_points ?? g.knowledge_points ?? []
+
+    return {
+      grade_task_id: task_id,
+      stem,
+      knowledge_points: kp.slice(0, 8),
+      question_type: sub?.question_type ?? g.question_type ?? null,
+      original_image_url: img ? signImagePath(img.image_id, user.user_id) : null,
+      source_type: loc?.source?.type ?? null,
+      last_label: g.result?.error_localization?.primary_label ?? null,
+      first_error_step: g.result?.error_localization?.first_error_step ?? null,
+      last_overall: attempts[0]?.overall ?? g.result?.overall ?? null,
+      attempt_count: attempts.length,
+      review_count: schedule?.review_count ?? 0,
+      review_stage: schedule?.stage ?? 0,
+      due_at: schedule?.due_at ?? null,
+      notice: img || stem ? null : '原题照片与题干未记录，可直接拍下这次的复做过程',
     }
   })
 

@@ -4,6 +4,7 @@ import { navigate, useRoute } from './lib/router'
 import { useFlow } from './store/useFlow'
 import { LoginView } from './pages/LoginView'
 import { UploadView } from './pages/UploadView'
+import { RedoUploadView } from './pages/RedoUploadView'
 import { RangeConfirmView } from './pages/RangeConfirmView'
 import { RecognizeView } from './pages/RecognizeView'
 import { ConfirmView } from './pages/ConfirmView'
@@ -25,6 +26,7 @@ import { Badge, Banner, Spinner, Stepper } from './components/ui'
 import { CalendarIcon, CameraIcon, CompassIcon, ListIcon } from './components/Icons'
 
 const STEPS = ['拍题', '识别', '确认', '批改']
+const REDO_STEPS = ['看原题并作答', 'AI 再识别', '确认步骤', '复做判题']
 
 export default function App() {
   useLayoutTier()
@@ -347,13 +349,14 @@ export default function App() {
           <>
             {state.redoOf && (
               <Banner tone="info">
-                <Badge tone="accent">复做模式</Badge> 这次是复习复做：识别确认后按<b>节点逐条判题</b>，不再做首次批改。
+                <Badge tone="accent">复做模式</Badge> 这次是复习复做：<b>先看原题</b>，再拍下你这次的作答过程；识别确认后按
+                <b>节点逐条判题</b>，不再做首次批改。
                 <button className="btn btn-sm" style={{ marginLeft: 10 }} onClick={flow.reset}>
                   退出复做
                 </button>
               </Banner>
             )}
-            <Stepper steps={STEPS} current={stepIndex} />
+            <Stepper steps={state.redoOf ? REDO_STEPS : STEPS} current={stepIndex} />
 
             {state.phase === 'boot' && (
               <div className="panel" style={{ textAlign: 'center', padding: 60 }}>
@@ -361,7 +364,7 @@ export default function App() {
               </div>
             )}
 
-            {state.phase === 'upload' && <UploadView flow={flow} />}
+            {state.phase === 'upload' && (state.redoOf ? <RedoUploadView flow={flow} /> : <UploadView flow={flow} />)}
             {state.phase === 'ranging' && <RangeConfirmView flow={flow} />}
             {state.phase === 'recognizing' && <RecognizeView flow={flow} />}
 

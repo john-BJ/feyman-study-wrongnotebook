@@ -30,7 +30,7 @@
   - 全链路复做文案：`RangeConfirmView`（复做模式 · 作答范围确认 / 确认范围并重新识别，重选照片保留复做）、`RecognizeView`（AI 重新识别你的复做步骤 / 上传你的复做照片 / 取消重拍）、`ConfirmView`（复做 · 步骤确认 / 确认无误，开始复做判题 / 重拍这次作答）。
   - `styles/theme.css`：新增 `.redo-*` 样式（原题卡片、4 步引导、桌面两栏 / 移动单列、原图放大弹层）。
 - **兼容性**：首次拍题、单通道视觉识别、范围确认、强制确认、艾宾浩斯与复做判题逻辑、数据结构均未改动；不新增环境变量、不新增出网请求；旧记录缺原题照片/题干时返回 `notice` 并仍可复做；rdfz 宿主/托管/存档/网关专属层保持。
-- **验证**：`pnpm typecheck`、`pnpm build`（页面标题 `V0.9.9`）、`pnpm check:secrets` 通过；新增 `pnpm run test:redo`（`scripts/qa-redo-host.ts`）**32/32**（端到端造批改记录后校验 redo-context 字段、原题照片可访问、不泄露标准解、复做后 `attempt_count/last_overall` 更新、缺失与跨学生越权 404、前端静态约束）；`pnpm run verify:rdfz` **16/16**、`test:v098` 46/46、`test:unit` 149/149、`test:dual` 21/21、`test:profiles` 26/26、`test:pdf` 32/32、`test:bank:host` 26/26、`test:archive` 17/17、`test:templates` 23/23、`test:symbols` 7/8、`test:modes` 5/5、`test:api:gateway` 28/28、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy` 28/28、`test:similar*` 通过。
+- **验证**：`pnpm typecheck`、`pnpm build`（页面标题 `V0.9.9`）、`pnpm check:secrets` 通过；新增 `pnpm run test:redo`（`scripts/qa-redo-host.ts`）**32/32**（端到端造批改记录后校验 redo-context 字段、原题照片可访问、不泄露标准解、复做后 `attempt_count/last_overall` 更新、缺失与跨学生越权 404、前端静态约束）；`pnpm run verify:rdfz` **16/16**、`test:v098` 46/46、`test:unit` 159/159、`test:dual` 21/21、`test:profiles` 26/26、`test:pdf` 32/32、`test:bank:host` 26/26、`test:archive` 17/17、`test:templates` 23/23、`test:symbols` 7/8、`test:modes` 5/5、`test:api:gateway` 28/28、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy` 28/28、`test:similar*` 通过。
 - **线上**：需人工在 rdfz.ai 平台用 `pnpm build` 产物重新发布课件后体验复做入口。
 
 ## V0.9.9 题库组合筛选（2026-12-24）
@@ -536,7 +536,7 @@ pnpm run test:api:gateway       # /v1 对话/OCR/ASR/密钥/限流/配额（28 �
 pnpm run test:archive           # ASR 落档、账号/用户快照、导出与归档清理（17 条；结束清理 .qa 沙箱）
 
 # v0.6.0 同步自主库的测试
-pnpm run test:unit              # 纯函数单测（149 例：公式降级、步骤切分、标签、相似题、多题、模型路由、范围裁剪、实例重试、识别阶段等）
+pnpm run test:unit              # 纯函数单测（159 例：公式降级、步骤切分、标签、相似题、多题、模型路由、范围裁剪、实例重试、识别阶段等）
 pnpm run test:templates         # 费曼追问模板与槽位预算（23 条）
 pnpm run test:symbols           # 符号方向验证集（8 条）
 pnpm run test:multi             # 多题识别链路          pnpm run test:wrong-steps  # 错步标记

@@ -149,18 +149,22 @@ export function RangeConfirmView({ flow }: { flow: FlowApi }) {
 
   const isFull = rect.x <= 0.001 && rect.y <= 0.001 && rect.w >= 0.999 && rect.h >= 0.999
 
+  const isRedo = Boolean(state.redoOf)
+  /** 复做中重选照片应保留复做模式与原题上下文，不能退回普通拍题 */
+  const reselect = () => (isRedo ? flow.resetUpload() : flow.reset())
+
   if (!src) {
     return (
       <div className="panel upload-panel">
         <Banner tone="err">
-          <strong>图片尚未上传完成</strong>
+          <strong>{isRedo ? '本次复做照片尚未上传完成' : '图片尚未上传完成'}</strong>
           <div className="hint" style={{ marginTop: 4 }}>
-            请返回重新选择照片。
+            {isRedo ? '请返回复做页重新拍照或选图。' : '请返回重新选择照片。'}
           </div>
         </Banner>
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={flow.reset}>
-            返回重选
+          <button className="btn" onClick={reselect}>
+            {isRedo ? '返回复做页' : '返回重选'}
           </button>
         </div>
       </div>
@@ -170,11 +174,13 @@ export function RangeConfirmView({ flow }: { flow: FlowApi }) {
   return (
     <div className="range-page">
       <header className="upload-hero">
-        <div className="eyebrow">STEP 01b · 题目范围确认</div>
-        <h1>框出要识别的题目范围</h1>
+        <div className="eyebrow">{isRedo ? '复做模式 · 作答范围确认' : 'STEP 01b · 题目范围确认'}</div>
+        <h1>{isRedo ? '框出你这次作答的识别范围' : '框出要识别的题目范围'}</h1>
         <p className="hint">
-          拖动方框圈出要识别的题目（含题干、选项和你的解答），拖四角圆点可缩放，也可在图上直接拉出新框；
-          <strong>框外的其他题目、草稿不会送去识别</strong>。确认后大模型才开始识别。
+          {isRedo
+            ? '拖动方框圈出你这次写的解题过程（含题干和每一步作答），拖四角圆点可缩放，也可在图上直接拉出新框；'
+            : '拖动方框圈出要识别的题目（含题干、选项和你的解答），拖四角圆点可缩放，也可在图上直接拉出新框；'}
+          <strong>框外的其他题目、草稿不会送去识别</strong>。确认后大模型{isRedo ? '重新识别你的复做步骤' : '才开始识别'}。
         </p>
       </header>
 
@@ -199,8 +205,8 @@ export function RangeConfirmView({ flow }: { flow: FlowApi }) {
           <button className="btn btn-sm" type="button" onClick={() => setRect(FULL_RANGE)} disabled={isFull}>
             整张图
           </button>
-          <button className="btn btn-sm" type="button" onClick={flow.reset}>
-            重新选图
+          <button className="btn btn-sm" type="button" onClick={reselect} disabled={busy}>
+            {isRedo ? '重拍 / 换一张' : '重新选图'}
           </button>
         </div>
 
@@ -265,10 +271,10 @@ export function RangeConfirmView({ flow }: { flow: FlowApi }) {
             <button
               className="btn"
               type="button"
-              onClick={flow.reset}
+              onClick={reselect}
               disabled={busy}
             >
-              取消，返回重选
+              {isRedo ? '取消，返回重拍' : '取消，返回重选'}
             </button>
             <button
               className="btn btn-primary"
@@ -277,14 +283,17 @@ export function RangeConfirmView({ flow }: { flow: FlowApi }) {
               disabled={busy || imgFailed}
             >
               {busy ? <Spinner /> : <CheckIcon size={16} />}
-              确认范围并开始识别
+              {isRedo ? '确认范围并重新识别' : '确认范围并开始识别'}
             </button>
           </div>
         </div>
       </section>
 
       <p className="hint range-tips">
-        <ReloadIcon size={14} /> 识别开始后仍会先回显识别结果，由你逐条确认（题干与步骤都能改）后才进入批改。
+        <ReloadIcon size={14} />{' '}
+        {isRedo
+          ? '识别开始后会先回显 AI 重新识别出的你的复做步骤，由你逐条确认（可修改）后才按节点判题。'
+          : '识别开始后仍会先回显识别结果，由你逐条确认（题干与步骤都能改）后才进入批改。'}
       </p>
     </div>
   )

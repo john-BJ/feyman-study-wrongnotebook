@@ -40,26 +40,55 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
     return () => clearInterval(t)
   }, [])
 
+  const isRedo = Boolean(state.redoOf)
+  const stages = isRedo
+    ? [
+        {
+          ...STAGES[0],
+          label: 'AI 重新识别你的复做步骤',
+          note: '重新识别这次的题干、公式与手写步骤，只作复做判题',
+        },
+        ...STAGES.slice(1),
+      ]
+    : STAGES
+  const tips = isRedo
+    ? ['复做模式：只识别你这次写的作答过程，确认后按节点逐条判题，不再首次批改。', ...TIPS.slice(0, 3)]
+    : TIPS
+
   const uploaded = Boolean(state.uploadMeta)
   const uploading = state.uploading && !state.uploadMeta
   const task = state.task
   const succeeded = task?.status === 'succeeded'
   const taskProgress = task?.progress ?? 0
-  const statuses = stageStatuses(STAGES, { uploaded, progress: taskProgress, succeeded })
+  const statuses = stageStatuses(stages, { uploaded, progress: taskProgress, succeeded })
 
   let percent: number
   if (!uploaded) percent = Math.max(2, Math.min(24, Math.round((state.uploadPct || 0) * 0.24)))
   else if (succeeded) percent = 95
   else percent = Math.min(95, 26 + Math.round(taskProgress * 0.66))
 
-  const title = !uploaded ? '正在上传原图' : succeeded ? '正在整理确认页' : '正在识别题目与手写步骤'
+  const title = !uploaded
+    ? isRedo
+      ? '正在上传你的复做照片'
+      : '正在上传原图'
+    : succeeded
+      ? isRedo
+        ? '正在整理你的复做步骤'
+        : '正在整理确认页'
+      : isRedo
+        ? '正在重新识别你的作答步骤'
+        : '正在识别题目与手写步骤'
   const statusLine = uploading
-    ? `正在上传原图${state.uploadPct ? ` · ${Math.round(state.uploadPct)}%` : ''}`
+    ? `正在上传${isRedo ? '复做照片' : '原图'}${state.uploadPct ? ` · ${Math.round(state.uploadPct)}%` : ''}`
     : !uploaded
-      ? '正在上传原图'
+      ? isRedo
+        ? '正在上传你的复做照片'
+        : '正在上传原图'
       : !task
-        ? '照片已上传，正在等待服务端识别…'
-        : state.stageText || '正在识别题干与公式'
+        ? // V0.9.9：此时原图已上传完，只是在等服务端受理识别任务（POST /api/recognize 返回 task_id 之前）。
+          // 旧文案「照片已上传，正在等待服务端识别…」+「上传完成后自动开始识别」会让人误以为卡在上传阶段。
+          '已上传，正在等待服务端受理识别任务…'
+        : state.stageText || (isRedo ? '正在重新识别你的作答步骤' : '正在识别题干与公式')
 
   return (
     <div className="panel progress-wrap" aria-live="polite">
@@ -78,7 +107,7 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
         </div>
 
         <div className="recognize-info">
-          <div className="eyebrow">识别中 · 请稍候</div>
+          <div className="eyebrow">{isRedo ? '复做 · AI 再识别中 · 请稍候' : '识别中 · 请稍候'}</div>
           <h2>{title}</h2>
           <p className="recognize-status">
             {statusLine} · 已用时 {elapsed}s
@@ -101,7 +130,12 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
           </div>
           <div className="spread">
             <span className="hint">
-              <Spinner /> {task ? '长任务异步执行，页面会自动更新' : '上传完成后自动开始识别'}
+              <Spinner />{' '}
+              {task
+                ? '长任务异步执行，页面会自动更新'
+                : uploaded
+                  ? '原图已上传，等待服务端受理识别任务（实例首次唤醒可能稍慢）'
+                  : '上传完成后自动开始识别'}
             </span>
             <span className="mono">{percent}%</span>
           </div>
@@ -109,10 +143,12 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
           <div className="stage-list">
             <div className={`stage-item${uploaded ? ' done' : ' active'}`}>
               <span className="tick">{uploaded ? <CheckIcon size={15} /> : '·'}</span>
-              <span style={{ flex: 1 }}>上传原图</span>
-              <span className="hint">完整上传所见照片，不裁剪、不压缩</span>
+              <span style={{ flex: 1 }}>{isRedo ? '上传你的复做照片' : '上传原图'}</span>
+              <span className="hint">
+                {isRedo ? '完整上传这次的作答过程，不裁剪、不压缩' : '完整上传所见照片，不裁剪、不压缩'}
+              </span>
             </div>
-            {STAGES.map((s, i) => {
+            {stages.map((s, i) => {
               // V0.9.7：done/active 由 stageStatuses 统一推导（阶段完成 = 进度跨过下一阶段门槛），不再提前打勾/提前高亮下一步
               const status = statuses[i]
               const done = status === 'done'
@@ -129,15 +165,17 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
 
           <div className="recognize-tip" key={tipIdx}>
             <span className="tip-label">小贴士</span>
-            {TIPS[tipIdx]}
+            {tips[tipIdx]}
           </div>
 
           <div className="recognize-actions">
-            <button className="btn" onClick={flow.reset}>
-              取消，返回重选
+            <button className="btn" onClick={isRedo ? flow.resetUpload : flow.reset}>
+              {isRedo ? '取消，重拍这次作答' : '取消，返回重选'}
             </button>
             <span className="hint">
-              {state.redoOf ? '这是复做：识别后只按节点判题，不再首次批改。' : '识别结果不会直接生效，下一步需要你逐条确认。'}
+              {isRedo
+                ? '这是复做：AI 正在重新识别你这次的作答步骤，确认后只按节点判题，不再首次批改。'
+                : '识别结果不会直接生效，下一步需要你逐条确认。'}
             </span>
           </div>
         </div>

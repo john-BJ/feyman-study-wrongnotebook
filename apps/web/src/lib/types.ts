@@ -395,6 +395,24 @@ export interface GradeResult {
   student_free_note?: string
 }
 
+/** V0.9.9 复做引导上下文：进入复做模式先展示原题（不含标准解） */
+export interface RedoContext {
+  grade_task_id: string
+  stem: string
+  knowledge_points: string[]
+  question_type: string | null
+  original_image_url: string | null
+  source_type: string | null
+  last_label: ErrorLabel | null
+  first_error_step: number | null
+  last_overall: string | null
+  attempt_count: number
+  review_count: number
+  review_stage: number
+  due_at: string | null
+  notice: string | null
+}
+
 export interface StepAuditItem {
   step: number
   verdict: 'correct' | 'partial' | 'wrong' | 'unjudged'
