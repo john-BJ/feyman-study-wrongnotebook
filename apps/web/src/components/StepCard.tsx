@@ -22,6 +22,99 @@ interface Props {
   onToggleExpand: () => void
 }
 
+/** LaTeX 快捷插入片段：before + (选中的文字) + after，光标落在 before 之后或末尾 */
+interface LatexSnippet {
+  label: string
+  title: string
+  before: string
+  after: string
+  /** 无选区时光标：inside=落在 before 与 after 之间；end=落在末尾（默认） */
+  caret?: 'inside' | 'end'
+  /** 是否放在第一排常用按钮（其余收进「更多符号」） */
+  primary?: boolean
+}
+
+const LATEX_SNIPPETS: LatexSnippet[] = [
+  { label: 'x²', title: '平方 x² （插 ^{2}）', before: '^{2}', after: '', primary: true },
+  { label: 'xⁿ', title: '上标 x^{ }：先选中文字可一键包进去', before: '^{', after: '}', caret: 'inside', primary: true },
+  { label: 'xₙ', title: '下标 x_{ }', before: '_{', after: '}', caret: 'inside', primary: true },
+  { label: '√', title: '根号 \\sqrt{ }', before: '\\sqrt{', after: '}', caret: 'inside', primary: true },
+  { label: '分数', title: '分数 \\frac{分子}{分母}', before: '\\frac{', after: '}{}', caret: 'inside', primary: true },
+  { label: 'log', title: '对数 \\log', before: '\\log ', after: '', primary: true },
+  { label: '≤', title: '≤  \\le', before: '\\le ', after: '', primary: true },
+  { label: '≥', title: '≥  \\ge', before: '\\ge ', after: '', primary: true },
+  { label: '≠', title: '≠  \\ne', before: '\\ne ', after: '', primary: true },
+  { label: '×', title: '×  \\times', before: '\\times ', after: '', primary: true },
+  { label: '÷', title: '÷  \\div', before: '\\div ', after: '', primary: true },
+  { label: '⇒', title: '推出  \\Rightarrow', before: '\\Rightarrow ', after: '', primary: true },
+  { label: '∴', title: '所以  \\therefore', before: '\\therefore ', after: '', primary: true },
+  { label: 'π', title: 'π  \\pi', before: '\\pi ', after: '', primary: true },
+  { label: '±', title: '±  \\pm', before: '\\pm ', after: '' },
+  { label: '≈', title: '≈  \\approx', before: '\\approx ', after: '' },
+  { label: '⇔', title: '等价  \\Leftrightarrow', before: '\\Leftrightarrow ', after: '' },
+  { label: '∵', title: '因为  \\because', before: '\\because ', after: '' },
+  { label: '∠', title: '角  \\angle', before: '\\angle ', after: '' },
+  { label: '△', title: '三角形  \\triangle', before: '\\triangle ', after: '' },
+  { label: '⊥', title: '垂直  \\perp', before: '\\perp ', after: '' },
+  { label: '∥', title: '平行  \\parallel', before: '\\parallel ', after: '' },
+  { label: '∈', title: '属于  \\in', before: '\\in ', after: '' },
+  { label: '⊆', title: '包含于  \\subseteq', before: '\\subseteq ', after: '' },
+  { label: '∪', title: '并集  \\cup', before: '\\cup ', after: '' },
+  { label: '∩', title: '交集  \\cap', before: '\\cap ', after: '' },
+  { label: '∅', title: '空集  \\emptyset', before: '\\emptyset ', after: '' },
+  { label: '∞', title: '无穷  \\infty', before: '\\infty ', after: '' },
+  { label: 'α', title: 'α  \\alpha', before: '\\alpha ', after: '' },
+  { label: 'β', title: 'β  \\beta', before: '\\beta ', after: '' },
+  { label: 'θ', title: 'θ  \\theta', before: '\\theta ', after: '' },
+  { label: 'sin', title: '\\sin', before: '\\sin ', after: '' },
+  { label: 'cos', title: '\\cos', before: '\\cos ', after: '' },
+  { label: 'tan', title: '\\tan', before: '\\tan ', after: '' },
+  { label: 'ln', title: '\\ln', before: '\\ln ', after: '' },
+]
+
+const PRIMARY_SNIPPETS = LATEX_SNIPPETS.filter((s) => s.primary)
+const MORE_SNIPPETS = LATEX_SNIPPETS.filter((s) => !s.primary)
+const SUPER_SNIPPET = LATEX_SNIPPETS.find((s) => s.label === 'xⁿ')!
+const SUB_SNIPPET = LATEX_SNIPPETS.find((s) => s.label === 'xₙ')!
+
+/** 快捷符号条：点按钮把片段插入当前输入框（步骤文字 / 公式共用） */
+function SnippetBar({ onPick, label }: { onPick: (sn: LatexSnippet) => void; label?: string }) {
+  return (
+    <div className="latex-snippets" role="toolbar" aria-label="快捷插入数学符号">
+      {label && <span className="hint" style={{ marginRight: 2 }}>{label}</span>}
+      {PRIMARY_SNIPPETS.map((sn) => (
+        <button
+          key={sn.label}
+          type="button"
+          className="latex-chip"
+          title={sn.title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(sn)}
+        >
+          {sn.label}
+        </button>
+      ))}
+      <details className="latex-more">
+        <summary>更多符号</summary>
+        <div className="latex-snippets">
+          {MORE_SNIPPETS.map((sn) => (
+            <button
+              key={sn.label}
+              type="button"
+              className="latex-chip"
+              title={sn.title}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(sn)}
+            >
+              {sn.label}
+            </button>
+          ))}
+        </div>
+      </details>
+    </div>
+  )
+}
+
 /**
  * 确认页步骤卡片分两层：
  * - 默认层：只呈现人话版手写过程「第 i 步：{text}」+ 公式 Tex(latex)，不出现 JSON / 字段名 / 原始 conf 小数；
@@ -44,12 +137,39 @@ export function StepCard({
   onToggleExpand,
 }: Props) {
   const textRef = useRef<HTMLTextAreaElement>(null)
+  const latexRef = useRef<HTMLInputElement>(null)
   const [splitMode, setSplitMode] = useState(false)
 
   const conflict = step.conflict
   const resolved = Boolean(step.resolvedChoice)
   const lowConf = step.conf < 0.6
   const expanded = Boolean(step.expanded)
+
+  /** 在光标处插入片段（步骤文字 / 公式两个输入框共用）：有选区就包住选区，无选区按 caret 决定光标落在花括号内还是末尾 */
+  function insertIntoField(
+    el: HTMLInputElement | HTMLTextAreaElement | null,
+    cur: string,
+    sn: LatexSnippet,
+    apply: (v: string) => void,
+  ) {
+    const start = el?.selectionStart ?? cur.length
+    const end = el?.selectionEnd ?? cur.length
+    const sel = cur.slice(start, end)
+    const next = cur.slice(0, start) + sn.before + sel + sn.after + cur.slice(end)
+    apply(next)
+    let caret: number
+    if (sel) caret = start + sn.before.length + sel.length + sn.after.length
+    else if (sn.caret === 'end') caret = start + sn.before.length + sn.after.length
+    else caret = start + sn.before.length
+    requestAnimationFrame(() => {
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(caret, caret)
+    })
+  }
+
+  const insertLatex = (sn: LatexSnippet) => insertIntoField(latexRef.current, step.latex ?? '', sn, onLatex)
+  const insertText = (sn: LatexSnippet) => insertIntoField(textRef.current, step.text, sn, onText)
 
   return (
     <div
@@ -140,12 +260,15 @@ export function StepCard({
             </div>
           </div>
 
+          <div className="field-label">这一步写了什么（可改写）</div>
+          {/* 步骤文字也能一键插平方/根号/log 等符号：插进去的就是普通文字，显示时自动按公式排版 */}
+          <SnippetBar onPick={insertText} label="快捷符号：" />
           <textarea
             ref={textRef}
             className="field"
             value={step.text}
             rows={Math.min(5, Math.max(2, Math.ceil(step.text.length / 26)))}
-            placeholder="这一步写了什么？可直接改写"
+            placeholder="这一步写了什么？可直接改写（可点上面按钮插平方、根号、log 等）"
             onChange={(e) => onText(e.target.value)}
           />
 
@@ -179,13 +302,30 @@ export function StepCard({
 
           <div>
             <div className="field-label">公式（LaTeX）</div>
+            {/* 快捷符号：点按钮即可插入，不用背 LaTeX 命令；有选区时会把选中文字包进去 */}
+            <SnippetBar onPick={insertLatex} />
             <input
+              ref={latexRef}
               className="field latex"
               value={step.latex ?? ''}
-              placeholder="例如 \frac{1}{2}x^{2}-3x+1"
+              placeholder="例如 \frac{1}{2}x^{2}-3x+1（不会写公式可留空；也可点上面按钮插符号）"
               onChange={(e) => onLatex(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.ctrlKey || e.metaKey || e.altKey) return
+                // 快捷键盘：直接敲 ^ 自动补全上标 ^{ }，敲 _ 自动补全下标 _{ }，光标落在花括号里
+                if (e.key === '^') {
+                  e.preventDefault()
+                  insertLatex(SUPER_SNIPPET)
+                } else if (e.key === '_') {
+                  e.preventDefault()
+                  insertLatex(SUB_SNIPPET)
+                }
+              }}
               spellCheck={false}
             />
+            <div className="hint" style={{ marginTop: 4 }}>
+              快捷键：直接敲 <b>^</b> 补上标、<b>_</b> 补下标；也可以先选中一段文字再点上面的符号按钮把它包进去。
+            </div>
             <div className="formula-preview" style={{ marginTop: 6 }}>
               {step.latex ? <Tex latex={step.latex} /> : <span className="hint">暂无公式，可留空</span>}
             </div>

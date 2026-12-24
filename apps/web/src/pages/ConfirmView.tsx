@@ -19,6 +19,9 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
   const { state, unresolvedConflicts, canConfirm } = flow
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  /** 防误触：点「确认无误，进入批改」先弹二次确认，而不是直接提交 */
+  const [askConfirm, setAskConfirm] = useState(false)
+  const undoEntry = state.undoStack[state.undoStack.length - 1]
 
   const included = state.steps.filter((s) => s.included)
   const excluded = state.steps.filter((s) => !s.included)
@@ -57,6 +60,31 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
     scrollToStep(step.key)
   }
 
+  /** 撤销上一步编辑（按钮 / Ctrl+Z 共用）；顺手收起二次确认条 */
+  function undoNow() {
+    setAskConfirm(false)
+    flow.undoSteps()
+  }
+
+  /** 返回上一步（重新拍照/选图）：确认后先问一句，避免误触丢掉已编辑内容 */
+  function goBackToUpload() {
+    if (window.confirm('返回后会放弃本次识别结果与已做的修改，重新拍照/选图。确定返回？')) flow.reset()
+  }
+
+  // Ctrl+Z / ⌘Z：撤销上一步步骤编辑（受控输入框原生撤销不可靠，统一走快照撤销）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+      if (e.key !== 'z' && e.key !== 'Z') return
+      if (!state.undoStack.length) return
+      e.preventDefault()
+      setAskConfirm(false)
+      flow.undoSteps()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [flow, state.undoStack.length])
+
   // 识别期预取（官方题源 + 模型解答）还在跑时，每 2.5s 读一次快照；跑完即停
   useEffect(() => {
     const { prefetch } = state
@@ -92,17 +120,32 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
 
   return (
     <>
-      {state.activeSubId && state.subQuestions.length > 1 && (
-        <div className="row" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-sm" onClick={flow.backToMulti}>
-            ← 返回题目列表
+      <div className="row" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        {state.activeSubId && state.subQuestions.length > 1 ? (
+          <>
+            <button className="btn btn-sm" onClick={flow.backToMulti}>
+              ← 返回题目列表
+            </button>
+            <Badge tone="info">
+              第 {activeIdx + 1} 题 / 共 {state.subQuestions.length} 题
+            </Badge>
+            <span className="hint">本次确认与批改只作用于这一题，不影响其他题</span>
+          </>
+        ) : (
+          <button className="btn btn-sm" onClick={goBackToUpload} title="放弃本次识别与修改，回到拍题/选图">
+            ← 返回上一步（重拍/重选）
           </button>
-          <Badge tone="info">
-            第 {activeIdx + 1} 题 / 共 {state.subQuestions.length} 题
-          </Badge>
-          <span className="hint">本次确认与批改只作用于这一题，不影响其他题</span>
-        </div>
-      )}
+        )}
+        <button
+          className="btn btn-sm"
+          onClick={undoNow}
+          disabled={!undoEntry}
+          title="撤销上一步编辑（快捷键 Ctrl+Z）"
+          style={{ marginLeft: 'auto' }}
+        >
+          ↶ 撤销上一步{undoEntry ? `：${undoEntry.label}` : ''}
+        </button>
+      </div>
       <div className="confirm-grid">
         <div className="stage-col">
           <ImageStage
@@ -348,35 +391,77 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
                 </div>
               )}
             </div>
-            <button className="btn" onClick={flow.reset}>
-              放弃
+            <button className="btn" onClick={goBackToUpload} title="放弃本次识别与修改，重新拍照/选图">
+              ← 返回重拍/重选
             </button>
-            <button
-              className="btn btn-primary btn-lg"
-              disabled={!canConfirm}
-              onClick={() => void flow.confirmSolution(note)}
-            >
-              确认无误，进入批改
-            </button>
+            {!askConfirm ? (
+              <button
+                className="btn btn-primary btn-lg"
+                disabled={!canConfirm}
+                onClick={() => setAskConfirm(true)}
+              >
+                确认无误，进入批改
+              </button>
+            ) : (
+              <>
+                <span className="hint" style={{ color: 'var(--ink-2)' }}>
+                  确认后将立即提交并开始批改；误点了可在批改中页返回本页。
+                </span>
+                <button className="btn" onClick={() => setAskConfirm(false)}>
+                  返回再检查
+                </button>
+                <button
+                  className="btn btn-primary btn-lg"
+                  disabled={!canConfirm}
+                  onClick={() => {
+                    setAskConfirm(false)
+                    void flow.confirmSolution(note)
+                  }}
+                >
+                  确认提交，开始批改
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
 
       <div className="mobile-actionbar">
-        <div className="hint">
-          {unresolvedConflicts.length > 0
-            ? `还有 ${unresolvedConflicts.length} 处冲突未裁定`
-            : included.length === 0
-              ? '至少保留 1 个步骤'
-              : '确认后生成确认结果'}
-        </div>
-        <button
-          className="btn btn-primary"
-          disabled={!canConfirm}
-          onClick={() => void flow.confirmSolution(note)}
-        >
-          确认无误
-        </button>
+        {!askConfirm ? (
+          <>
+            <div className="hint">
+              {unresolvedConflicts.length > 0
+                ? `还有 ${unresolvedConflicts.length} 处冲突未裁定`
+                : included.length === 0
+                  ? '至少保留 1 个步骤'
+                  : '确认后生成确认结果'}
+            </div>
+            <button
+              className="btn btn-primary"
+              disabled={!canConfirm}
+              onClick={() => setAskConfirm(true)}
+            >
+              确认无误
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="hint">确认提交后立即进入批改</div>
+            <button className="btn" onClick={() => setAskConfirm(false)}>
+              返回检查
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={!canConfirm}
+              onClick={() => {
+                setAskConfirm(false)
+                void flow.confirmSolution(note)
+              }}
+            >
+              确认提交
+            </button>
+          </>
+        )}
       </div>
     </>
   )

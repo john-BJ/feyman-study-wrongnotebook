@@ -44,6 +44,15 @@ export interface EditableStep {
 
 export type Phase = 'boot' | 'upload' | 'ranging' | 'recognizing' | 'multi' | 'confirming' | 'locating' | 'grading' | 'graded' | 'reviewed'
 
+/** 确认页步骤编辑的撤销快照：每次操作前存一份 steps，点「撤销」回退到上一步 */
+export interface UndoEntry {
+  label: string
+  /** 同一字段连续输入时合并成一步撤销（避免逐字回退） */
+  coalesce: string | null
+  at: number
+  steps: EditableStep[]
+}
+
 export interface DirectAnswerEntry {
   loading?: boolean
   data?: DirectAnswerResult
@@ -166,6 +175,7 @@ const EMPTY: FlowState = {
   doneSubIds: [],
     wrongSteps: [],
     redoBaseline: null,
+  undoStack: [],
   toast: null,
 }
 
@@ -212,6 +222,8 @@ export interface FlowState {
   wrongSteps: number[]
   /** 复做/复习进入时保留上一轮的 AI 步骤与错步标记，作为对照提示（只读红底） */
   redoBaseline: { skeleton: import('../lib/types').SkeletonStep[]; method: string; wrongSteps: number[] } | null
+  /** 确认页步骤编辑撤销栈（最多 30 步） */
+  undoStack: UndoEntry[]
   /** 轻量提示（标记保存失败等），由 App 顶部/底部 toast 呈现 */
   toast: string | null
 }
@@ -373,6 +385,7 @@ export function useFlow() {
             doneSubIds: [],
             steps: [],
             removedMarks: [],
+            undoStack: [],
             task: done,
             stemDraft: firstStem,
             prefetch: rec.meta.prefetch ?? null,
@@ -390,6 +403,7 @@ export function useFlow() {
           activeSubId: null,
           steps: buildEditableSteps(rec, first),
           removedMarks: first.removed_marks ?? rec.channel_vision.removed_marks,
+          undoStack: [],
           task: done,
           stemDraft: firstStem,
           prefetch: rec.meta.prefetch ?? null,
@@ -572,59 +586,91 @@ export function useFlow() {
 
   /* ------------------------------ 步骤编辑 ------------------------------ */
 
-  const setSteps = useCallback((fn: (prev: EditableStep[]) => EditableStep[]) => {
-    setState((s) => ({ ...s, steps: fn(s.steps) }))
-  }, [])
+  /** 步骤位置人话标签（第 N 步） */
+  const posLabel = (key: string) => {
+    const i = stepsRef.current.findIndex((s) => s.key === key)
+    return i >= 0 ? `第 ${i + 1} 步` : '步骤'
+  }
+
+  /**
+   * 带撤销快照的步骤变更：
+   * - fn 返回同一个数组引用 → 视为无变化，不写撤销栈；
+   * - coalesce 相同且 1.5s 内的连续输入合并为一步撤销（避免一个字一个字回退）；
+   * - 其余操作（上移/下移/拆分/合并/划掉/裁定/删除/补充）各自独立一步。
+   */
+  const mutateSteps = useCallback(
+    (label: string, fn: (prev: EditableStep[]) => EditableStep[], coalesce?: string) => {
+      setState((s) => {
+        const next = fn(s.steps)
+        if (next === s.steps) return s
+        const now = Date.now()
+        const last = s.undoStack[s.undoStack.length - 1]
+        const merge = Boolean(coalesce && last && last.coalesce === coalesce && now - last.at < 1500)
+        const undoStack = merge
+          ? [...s.undoStack.slice(0, -1), { ...last, at: now }]
+          : [...s.undoStack, { label, coalesce: coalesce ?? null, at: now, steps: s.steps }].slice(-30)
+        return { ...s, steps: next, undoStack }
+      })
+    },
+    [],
+  )
 
   const updateText = useCallback(
     (key: string, text: string) => {
-      setSteps((prev) => prev.map((s) => (s.key === key ? { ...s, text } : s)))
+      mutateSteps(
+        `${posLabel(key)} 文字`,
+        (prev) => prev.map((s) => (s.key === key ? { ...s, text } : s)),
+        `text:${key}`,
+      )
       pushEdit({ action: 'edit_text', target: idxOf(key), detail: text.slice(0, 40) })
     },
-    [pushEdit, setSteps],
+    [mutateSteps, pushEdit],
   )
 
   const updateLatex = useCallback(
     (key: string, latex: string) => {
-      setSteps((prev) =>
-        prev.map((s) =>
-          s.key === key
-            ? {
-                ...s,
-                latex: latex.trim() ? latex : null,
-                resolvedChoice: s.conflict && latex.trim() ? 'manual' : s.resolvedChoice,
-              }
-            : s,
-        ),
+      mutateSteps(
+        `${posLabel(key)} 公式`,
+        (prev) =>
+          prev.map((s) =>
+            s.key === key
+              ? {
+                  ...s,
+                  latex: latex.trim() ? latex : null,
+                  resolvedChoice: s.conflict && latex.trim() ? 'manual' : s.resolvedChoice,
+                }
+              : s,
+          ),
+        `latex:${key}`,
       )
       pushEdit({ action: 'edit_latex', target: idxOf(key), detail: latex.slice(0, 40) })
     },
-    [pushEdit, setSteps],
+    [mutateSteps, pushEdit],
   )
 
   const moveStep = useCallback(
     (key: string, dir: -1 | 1) => {
-      setState((s) => {
-        const i = s.steps.findIndex((x) => x.key === key)
+      mutateSteps(dir === -1 ? `${posLabel(key)} 上移` : `${posLabel(key)} 下移`, (prev) => {
+        const i = prev.findIndex((x) => x.key === key)
         const j = i + dir
-        if (i < 0 || j < 0 || j >= s.steps.length) return s
-        const next = [...s.steps]
+        if (i < 0 || j < 0 || j >= prev.length) return prev
+        const next = [...prev]
         ;[next[i], next[j]] = [next[j], next[i]]
-        return { ...s, steps: next }
+        return next
       })
       pushEdit({ action: 'reorder', target: idxOf(key), detail: dir === -1 ? '上移' : '下移' })
     },
-    [pushEdit],
+    [mutateSteps, pushEdit],
   )
 
   const splitStep = useCallback(
     (key: string, position: number) => {
-      setState((s) => {
-        const i = s.steps.findIndex((x) => x.key === key)
-        if (i < 0) return s
-        const cur = s.steps[i]
+      mutateSteps(`${posLabel(key)} 拆分`, (prev) => {
+        const i = prev.findIndex((x) => x.key === key)
+        if (i < 0) return prev
+        const cur = prev[i]
         const cut = Math.max(1, Math.min(position, cur.text.length - 1))
-        if (cur.text.length < 2) return s
+        if (cur.text.length < 2) return prev
         const first: EditableStep = { ...cur, text: cur.text.slice(0, cut).trim(), key: cur.key }
         const second: EditableStep = {
           ...cur,
@@ -638,22 +684,22 @@ export function useFlow() {
           lines: [],
           marker: null,
         }
-        const next = [...s.steps]
+        const next = [...prev]
         next.splice(i, 1, first, second)
-        return { ...s, steps: next }
+        return next
       })
       pushEdit({ action: 'split', target: idxOf(key), detail: `在第 ${position} 字处拆分` })
     },
-    [pushEdit],
+    [mutateSteps, pushEdit],
   )
 
   const mergeStep = useCallback(
     (key: string) => {
-      setState((s) => {
-        const i = s.steps.findIndex((x) => x.key === key)
-        if (i < 0 || i >= s.steps.length - 1) return s
-        const a = s.steps[i]
-        const b = s.steps[i + 1]
+      mutateSteps(`${posLabel(key)} 合并下一步`, (prev) => {
+        const i = prev.findIndex((x) => x.key === key)
+        if (i < 0 || i >= prev.length - 1) return prev
+        const a = prev[i]
+        const b = prev[i + 1]
         const merged: EditableStep = {
           ...a,
           text: `${a.text}；${b.text}`,
@@ -663,38 +709,35 @@ export function useFlow() {
           lines: [...(a.lines ?? []), ...(b.lines ?? [])],
           marker: a.marker ?? b.marker ?? null,
         }
-        const next = [...s.steps]
+        const next = [...prev]
         next.splice(i, 2, merged)
-        return { ...s, steps: next }
+        return next
       })
       pushEdit({ action: 'merge', target: idxOf(key), detail: '与下一步合并' })
     },
-    [pushEdit],
+    [mutateSteps, pushEdit],
   )
 
   const toggleInclude = useCallback(
     (key: string) => {
-      let nowIncluded = true
-      setState((s) => ({
-        ...s,
-        steps: s.steps.map((x) => {
-          if (x.key !== key) return x
-          nowIncluded = !x.included
-          return { ...x, included: !x.included }
-        }),
-      }))
+      const cur = stepsRef.current.find((x) => x.key === key)
+      if (!cur) return
+      const nowIncluded = !cur.included
+      mutateSteps(`${posLabel(key)} ${nowIncluded ? '恢复计入' : '划掉'}`, (prev) =>
+        prev.map((x) => (x.key === key ? { ...x, included: !x.included } : x)),
+      )
       pushEdit({
         action: nowIncluded ? 'restore' : 'strike',
         target: idxOf(key),
         detail: nowIncluded ? '恢复该步骤' : '标记为划掉（不计入解答）',
       })
     },
-    [pushEdit],
+    [mutateSteps, pushEdit],
   )
 
   const resolveConflict = useCallback(
     (key: string, choice: 'ocr' | 'vision') => {
-      setSteps((prev) =>
+      mutateSteps(`${posLabel(key)} 冲突裁定`, (prev) =>
         prev.map((s) => {
           if (s.key !== key || !s.conflict) return s
           const value = choice === 'ocr' ? s.conflict.ocr : s.conflict.vision
@@ -711,11 +754,11 @@ export function useFlow() {
         detail: choice === 'ocr' ? '采纳印刷/公式通道读数' : '采纳手写通道读数',
       })
     },
-    [pushEdit, setSteps],
+    [mutateSteps, pushEdit],
   )
 
   const addStep = useCallback(() => {
-    setSteps((prev) => [
+    mutateSteps('补充一步', (prev) => [
       ...prev,
       {
         key: nextKey(),
@@ -732,26 +775,45 @@ export function useFlow() {
       },
     ])
     pushEdit({ action: 'edit_text', target: 0, detail: '手动补充步骤' })
-  }, [pushEdit, setSteps])
+  }, [mutateSteps, pushEdit])
 
   const removeStep = useCallback(
     (key: string) => {
-      setSteps((prev) => prev.filter((s) => s.key !== key))
+      mutateSteps(`${posLabel(key)} 删除`, (prev) => prev.filter((s) => s.key !== key))
       pushEdit({ action: 'strike', target: idxOf(key), detail: '删除空步骤' })
     },
-    [pushEdit, setSteps],
+    [mutateSteps, pushEdit],
   )
 
-  /** 逐条独立展开/收起「详情」层（仅 UI 态，提交前不重置） */
+  /** 撤销上一步步骤编辑（确认页「↶ 撤销上一步」按钮 / Ctrl+Z） */
+  const undoSteps = useCallback(() => {
+    setState((s) => {
+      if (!s.undoStack.length) return s
+      const last = s.undoStack[s.undoStack.length - 1]
+      return { ...s, steps: last.steps, undoStack: s.undoStack.slice(0, -1) }
+    })
+  }, [])
+
+  /** 批改中误点「确认」后的回退：作废在途批改回执，回到确认页（保留已编辑的步骤） */
+  const cancelGrading = useCallback(() => {
+    if (state.phase !== 'grading') return
+    runSeqRef.current += 1
+    setState((s) =>
+      s.phase === 'grading' ? { ...s, phase: 'confirming', stageText: '', task: null, error: null } : s,
+    )
+  }, [state.phase])
+
+  /** 逐条独立展开/收起「详情」层（仅 UI 态，提交前不重置，不进入撤销栈） */
   const toggleStepExpand = useCallback(
     (idx: number | string) => {
-      setSteps((prev) =>
-        prev.map((s) =>
-          (typeof idx === 'string' ? s.key === idx : s.idx === idx) ? { ...s, expanded: !s.expanded } : s,
+      setState((s) => ({
+        ...s,
+        steps: s.steps.map((x) =>
+          (typeof idx === 'string' ? x.key === idx : x.idx === idx) ? { ...x, expanded: !x.expanded } : x,
         ),
-      )
+      }))
     },
-    [setSteps],
+    [],
   )
 
   /** 统一更新入口：patch 仅允许 text / latex / included（UI 态与其它字段不可借此修改） */
@@ -988,6 +1050,7 @@ export function useFlow() {
         phase: 'confirming',
         steps: buildEditableSteps(rec, q),
         removedMarks: q.removed_marks ?? [],
+        undoStack: [],
         stemDraft: q.stem_text || ocrStem,
         edits: [],
         confirm: null,
@@ -1006,6 +1069,7 @@ export function useFlow() {
       activeSubId: null,
       steps: [],
       removedMarks: [],
+      undoStack: [],
       edits: [],
       confirm: null,
       locate: null,
@@ -1175,6 +1239,8 @@ export function useFlow() {
     removeStep,
     toggleStepExpand,
     updateStep,
+    undoSteps,
+    cancelGrading,
     toggleWrongStep,
     confirmSolution,
     chooseLocateCandidate,

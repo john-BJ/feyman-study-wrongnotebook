@@ -378,6 +378,15 @@ export default function App() {
                 <div className="hint">
                   <Spinner /> 已确认 v{state.confirm?.version ?? 1}
                 </div>
+                <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+                  <button
+                    className="btn"
+                    onClick={flow.cancelGrading}
+                    title="误点了确认？点这里作废这次提交，回到确认页继续修改"
+                  >
+                    ← 返回确认页修改
+                  </button>
+                </div>
               </div>
             )}
 
