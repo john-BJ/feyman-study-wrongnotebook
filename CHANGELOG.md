@@ -2,6 +2,58 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.9] - 2026-12-24
+
+基线 `0.9.8`（`149763d`）。改造 rdfz 站「复做模式」：解决复做入口缺少引导、与初次录入过于相似导致用户不知如何操作的问题；进入复做后先展示原题，只要求拍下这次的作答过程，再由 AI 重新识别并按节点判题。
+
+### 问题与根因
+
+- 原先 `startRedo()` 只把 `redoOf` 设为原批改 id 并把 `phase` 置回 `upload`；`App.tsx` 在 `upload` 阶段无条件渲染首次录入用的 `UploadView`（同一标题「拍下这道错题，剩下的交给它」、同样的样本区与拍题提示）。
+- 复做入口没有展示原题（照片/题干/知识点/上次错步），也没有告知「不用再拍原题、只拍这次的作答过程」；范围确认、识别中、回显确认页也沿用首次批改的文案，学生容易误以为要重新录题或不知当前步骤。
+
+### 后端：只读复做引导上下文
+
+- `apps/server/src/routes/records.ts` 新增 `GET /api/gradings/:task_id/redo-context`（`requireOwner`，只读）：
+  - 返回 `grade_task_id / stem / knowledge_points / question_type / original_image_url / source_type / last_label / first_error_step / last_overall / attempt_count / review_count / review_stage / due_at / notice`。
+  - 题干优先级：定位题干（`locate.stem`）→ 确认题干（`sol.stem`）→ 子题题干（对应 `sub_id`）→ 识别题干（`channel_ocr.stem` 兼容派生）兜底；原题照片用 `signImagePath(rec.image_id…)` 生成宿主同源地址（仅当图片属于当前 owner）；知识点回退顺序 `locate → 确认 → 批改`；上次错步/错因取 `grading.wrong_steps / error_localization`；复做次数取 `listAttempts`、复习档位与到期日取 `review_schedules`。
+  - **不返回**标准解、骨架、答案与推导正文，避免复做前看到解法；不存在或非本人批改记录统一 `404`；旧记录缺图/缺题干时返回 `null/''` 与 `notice`，不报错。
+
+### 前端：复做专属入口与全链路提示
+
+- 新增 `apps/web/src/pages/RedoUploadView.tsx`（仅复做模式渲染）：
+  - 页头「复做模式 · 第 N 次复做」+「先看原题，再把这次的过程做给 AI 看」；4 步引导卡（1 看原题 → 2 在纸上重新写一遍 → 3 拍下这次作答并上传 → 4 AI 再识别 → 确认 → 判题）。
+  - 左侧「原题回顾」卡片：加载态 / 失败可点「重试加载原题」；原题照片（可点开 Modal 放大，加载失败降级提示）、题干（`RichText` 公式渲染）、知识点徽标、上次卡在第几步/上次错因/已复做次数/首次复做、计划复习日期；标准解隐藏说明。
+  - 右侧「你的复做」：拍照上传（`capture="environment"`）/ 从相册选择 / 桌面拖拽 / 页内取景，全部只传本次作答（`pickFile(f, false)`，不再置真题标记）；流程提示条「框选作答范围 → AI 重新识别你的步骤 → 逐条确认 → 按节点判题」与 3 条拍摄要点。
+  - 失败恢复：上传/识别失败保留本次照片与已上传结果，恢复卡提供「重新识别 / 重新上传并识别 / 重拍换一张」，并显示错误标题/详情/提示；另有「退出复做，回到普通拍题」。
+- `apps/web/src/store/useFlow.ts`：`FlowState` 新增 `redoContext`（`RedoContextLoad`：`loading/data/error`）；`startRedo()` 重置时带 loading 态并调用 `loadRedoContext()`（`withInstanceRetry`）；新增 `reloadRedoContext()`（原题加载失败重试）与 `resetUpload()`（复做中重拍/换一张时保留 `redoOf/redoContext/redoBaseline/wrongSteps`，不退回普通拍题）；`reset()` 仍整体退出复做；同步导出新方法。
+- `apps/web/src/lib/types.ts`：新增 `RedoContext` 接口；`apps/web/src/lib/api.ts`：新增 `redoContext(gradeTaskId)`。
+- `apps/web/src/App.tsx`：`phase === 'upload'` 时按 `state.redoOf ? <RedoUploadView/> : <UploadView/>` 渲染；复做步骤条 `REDO_STEPS = ['看原题并作答', 'AI 再识别', '确认步骤', '复做判题']`；顶部复做横幅补充「先看原题，再拍下你这次的作答过程」。
+- 复做全链路文案：`RangeConfirmView.tsx`（「复做模式 · 作答范围确认」「框出你这次作答的识别范围」「确认范围并重新识别」「重拍 / 换一张」，重选照片走 `resetUpload` 保留复做状态）；`RecognizeView.tsx`（「复做 · AI 再识别中」「AI 重新识别你的复做步骤」「上传你的复做照片」，取消走 `resetUpload`）；`ConfirmView.tsx`（「复做 · 步骤确认」「核对 AI 重新识别出的复做步骤」，复做说明 Banner，「确认无误，开始复做判题」/「重拍这次作答」）。
+- `apps/web/src/styles/theme.css`：新增 `.redo-*` 样式（引导卡、原题卡、放大提示、历史徽标区、流程提示条；≥960px 4 列引导、≥1024px 两栏、≤560px 单列与降低原图高度）。
+
+### 影响范围与兼容性
+
+- 仅涉及复做入口与其流程文案/引导；首次拍题录入、单通道视觉识别、题目范围确认、强制确认、批改、艾宾浩斯调度与判题、费曼、PDF/导出、多档案/双路检索均未改动。
+- 不新增环境变量或数据表；不新增出网请求（redo-context 只读本地数据与图片归属）；旧记录无原图/题干时仍可上传复做过程。
+- rdfz 宿主身份、托管默认关闭联网/向量路、存档、`/v1` 外部 API 等专属层保持不变。
+
+### 测试与验证
+
+- 新增 `scripts/qa-redo-host.ts`（`pnpm run test:redo`）**32/32**：宿主模式端到端造一条批改记录（上传 → 识别 → 确认 → 批改）后校验 redo-context（题干、`/api/images/:id`、知识点、复习信息、无标准解字段、无 notice）；原题照片地址可访问且为图片；插入一次 attempt 后 `attempt_count=1`、`last_overall` 更新；缺失与非本人记录 404；前端复做入口/引导/重试/全链路文案静态约束。
+- `pnpm typecheck`、`pnpm build`（页面标题 `错题本 · 费曼融合 V0.9.9`）、`pnpm check:secrets` 通过。
+- 回归：`verify:rdfz` 16/16、`test:v098` 46/46、`test:unit` 149/149、`test:dual` 21/21、`test:profiles` 26/26、`test:pdf` 32/32、`test:bank:host` 12/12、`test:archive` 17/17、`test:templates` 23/23、`test:symbols` 7/8（通过线 ≥6）、`test:modes` 5/5、`test:api:gateway` 28/28、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy`（`MODEL_MODE=platform`）28/28、`test:similar` / `test:similar-online` 通过。
+- 版本号：根 `package.json`、`apps/server/package.json`、`apps/web/package.json` → `0.9.9`；`README.md` 徽章/当前版本/新增「V0.9.9 复做模式改造」节/使用说明/测试命令同步更新；`pnpm-lock.yaml` 不记录根版本，无需变更。
+- **线上**：需人工在 rdfz.ai 平台用 `pnpm build` 产物重新发布课件后体验复做入口。
+
+### 新增：题库组合筛选（年级 / 册次 / 难度 / 知识点）
+
+- **接口（`apps/server/src/bank/query.ts` + `apps/server/src/bank/taxonomy.ts`）**：`GET /api/bank/questions` 新增 `grade`、`book`、`difficulty`（多选，`1,3` 或重复参数）、`kp` / `knowledge_point`（多选，重复参数或逗号分隔，最多各 50 项）；同维度 OR、跨维度 AND；非法难度值忽略；保留 `topic` 与 `limit/offset` 分页，不传 `limit` 返回全量。
+- **派生字段**：`bank/loader.ts` 的 `normalizeQuestion` 按 `chapter` 派生 `grade` / `book`（不写回 `questions.json`，题目自带字段优先），`Question` 类型（服务端与前端）补充可选 `grade/book`。
+- **分面 `facets`**：响应新增 `facets.grades / books / difficulties / kp_groups`；各维度计数忽略自身选择、保留其他筛选；知识点按当前筛选范围内出现的最靠前章节分组并带题数；`topics` 改为已应用其他筛选后的条件计数（形状不变）。
+- **前端（`apps/web/src/pages/BankView.tsx` + `lib/api.ts` + `styles/app.css`）**：新增年级、册次、难度（多选）、知识点（多选 + 可搜索章节折叠面板）筛选区；已选知识点标签可单个移除；显示已启用筛选数与「清空筛选」；筛选变化回到第 1 页并滚动到列表顶部；空结果显示「没有符合当前筛选条件的题目」与清空按钮；新增 `.bank-filter-* / .kp-* / .bank-empty` 样式与 640px 移动端适配。
+- **测试**：新增 `tests/unit/bank-filter.test.ts`（7 条）；`scripts/qa-bank-host.ts` 由 14 条扩到 26 条（真实 937 题上的年级/册次/难度多选/知识点多选/跨维度/空结果/facets/清空复位）；`README.md` 补充 V0.9.9 题库筛选说明。
+- **验证**：`pnpm typecheck`、`pnpm build`、`pnpm check:secrets` 通过；`tests/unit/bank-filter.test.ts` 7/7、`pnpm run test:bank:host` 26/26、`pnpm run test:api:gateway` 28/28、`pnpm run test:v098` 46/46、`pnpm run verify:rdfz` 16/16；真实题库 + 构建产物浏览器走查 23/23。
+
 ## [0.9.8] - 2026-12-22
 
 基线 `0.9.5`（`f99f096`）。同步扣子 AI 库 `john-BJ/cuoti-feynman-coze` `V0.9.5 → V0.9.7`（`2f8f970..375a8da`，含 4 个提交：`84c396a`、`737cc14`、`ebd02cd`、`375a8da`）中与网页/课件使用相关的全部业务改动，版本号统一为 `0.9.8`；rdfz 宿主身份、课件运行时、模型网关、`/v1/ocr` 外部 API、数据存档与托管默认关闭出网等专属层保持不变。

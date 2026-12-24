@@ -2,11 +2,11 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.8-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.9-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.8**（同步扣子 AI 库 V0.9.6 / V0.9.7：网页识别去掉 OCR 通道改为单通道视觉大模型；图片上传后新增「题目范围确认」框选范围；多实例错位瞬时重试；修复识别进度页阶段勾选/进行中错位；保留 rdfz 宿主身份、课件运行时、数据存档、`/v1/ocr` 外部 API 与托管默认关闭出网等专属层）
+**当前版本：V0.9.9**（复做模式改造：进入复做后先展示原题（照片/题干/知识点/上次错步，标准解隐藏），只拍这次的作答过程上传；范围确认、AI 再识别、步骤确认与判题全链路改为复做专属引导与文案，失败保留照片可重试。题库组合筛选：按年级 / 册次、难度多选、知识点多选与章节层级面板组合过滤，支持清空筛选、结果同步与空结果提示）
 
 > 本版新增能力：多题识别、AI 步骤切分与逐步判分、知识标签、选择题/填空题直接解析、权威题源与同类题推荐（联网项在托管环境默认关闭）、公式降级与费曼页原题/复做拍照；详见 [CHANGELOG.md](CHANGELOG.md) 的 `[0.6.0]` 条目。
 
@@ -18,6 +18,28 @@
 > （见 [docs/identity-provider.md](docs/identity-provider.md)）。
 
 面向高中理科错题的 Web 应用。核心不是"给答案"，而是把一道错题拆成可追溯的步骤，定位**第一处偏离标准解的步骤**，再通过间隔复习与费曼式重讲验证是否真的掌握。
+
+## V0.9.9 复做模式改造（2026-12-24）
+
+- **问题**：从「今日复习 / 台账 / 批改页」进入复做后仍复用首次「拍题录入」页面（同一标题、样本区与提示），既不展示原题，也没说明「只需拍这次的作答过程」，学生不知道复做该从哪一步开始；范围确认、识别中、确认页也缺少复做状态反馈。
+- **后端（只读）**：新增 `GET /api/gradings/:task_id/redo-context`（`routes/records.ts`）：返回原题照片地址（`/api/images/:image_id`，宿主同源鉴权）、题干（定位题干 → 确认题干 → 子题题干 → 识别题干兜底）、知识点、题型、上次卡在第几步/错因、已复做次数、复习档位与到期日；**不返回**标准解、骨架、答案与推导；不存在或非本人记录统一 `404`。
+- **前端**：
+  - 新增复做专用入口 `pages/RedoUploadView.tsx`：先展示「原题回顾」卡片（原题照片可点开放大、题干按公式渲染、知识点徽标、上次错步/错因与复做次数），配 4 步引导（看原题 → 在纸上重新写一遍 → 拍下这次作答并上传 → AI 再识别并判题）与只拍这次作答的拍照/相册/拖拽/页内取景入口；上传或识别失败时保留照片，提供「重新识别 / 重新上传并识别 / 重拍换一张」；原题加载失败可点「重试加载原题」，不阻塞上传。
+  - `store/useFlow.ts`：`startRedo()` 自动加载 `redoContext`（带 loading/error），新增 `reloadRedoContext()` 与 `resetUpload()`（复做中重拍/换一张保留复做模式、原题上下文与复做基线，不退回普通拍题）；`reset()` 才退出复做。
+  - `App.tsx`：`upload` 阶段在复做时渲染 `RedoUploadView`；步骤条切换为「看原题并作答 → AI 再识别 → 确认步骤 → 复做判题」；顶部复做横幅补充「先看原题，再拍下这次的作答过程」。
+  - 全链路复做文案：`RangeConfirmView`（复做模式 · 作答范围确认 / 确认范围并重新识别，重选照片保留复做）、`RecognizeView`（AI 重新识别你的复做步骤 / 上传你的复做照片 / 取消重拍）、`ConfirmView`（复做 · 步骤确认 / 确认无误，开始复做判题 / 重拍这次作答）。
+  - `styles/theme.css`：新增 `.redo-*` 样式（原题卡片、4 步引导、桌面两栏 / 移动单列、原图放大弹层）。
+- **兼容性**：首次拍题、单通道视觉识别、范围确认、强制确认、艾宾浩斯与复做判题逻辑、数据结构均未改动；不新增环境变量、不新增出网请求；旧记录缺原题照片/题干时返回 `notice` 并仍可复做；rdfz 宿主/托管/存档/网关专属层保持。
+- **验证**：`pnpm typecheck`、`pnpm build`（页面标题 `V0.9.9`）、`pnpm check:secrets` 通过；新增 `pnpm run test:redo`（`scripts/qa-redo-host.ts`）**32/32**（端到端造批改记录后校验 redo-context 字段、原题照片可访问、不泄露标准解、复做后 `attempt_count/last_overall` 更新、缺失与跨学生越权 404、前端静态约束）；`pnpm run verify:rdfz` **16/16**、`test:v098` 46/46、`test:unit` 149/149、`test:dual` 21/21、`test:profiles` 26/26、`test:pdf` 32/32、`test:bank:host` 26/26、`test:archive` 17/17、`test:templates` 23/23、`test:symbols` 7/8、`test:modes` 5/5、`test:api:gateway` 28/28、`test:identity:host` 13/13、`test:local-auth` 19/19、`test:login:fallback` 12/12、`test:capture:copy` 28/28、`test:similar*` 通过。
+- **线上**：需人工在 rdfz.ai 平台用 `pnpm build` 产物重新发布课件后体验复做入口。
+
+## V0.9.9 题库组合筛选（2026-12-24）
+
+- **筛选维度**：`/api/bank/questions` 新增 `grade`（年级）、`book`（册次）、`difficulty`（难度，可多选，如 `1,3`）、`kp`（知识点，多选，重复参数或逗号分隔）；同一维度内为「任一匹配（OR）」，不同维度间为「同时满足（AND）」。保留原 `topic` 与 `limit/offset` 分页，不传新参数时结果与旧版一致。
+- **派生字段与兼容**：题库文件不改；服务端按 `chapter` 派生 `grade`（当前 937 题均来自高一讲义，归「高一」）与 `book`（预备知识/第一~三章→必修一，第四/六章→必修二，第七/九章→必修三，第十一章→必修四），题目自带 `grade/book` 时以自带为准；返回题目附带这两个字段，旧卡片渲染不受影响。
+- **分面 `facets`**：返回 `grades / books / difficulties / kp_groups`（知识点按当前范围章节分组并带题数）。计算某维度计数时忽略该维度自身选择、保留其他维度筛选，已选条件可继续叠加；知识点只在当前范围出现的章节下展示。`topics` 同步为条件计数（形状不变）。
+- **前端 `BankView`**：保留原专题标签行与分页，新增「年级 / 册次 / 难度 / 知识点」筛选区；难度与知识点支持多选，已选知识点以可移除标签展示；知识点面板支持搜索、按章节折叠分组与多选；筛选变化自动回到第 1 页并滚动到列表顶部；显示已启用筛选数与「清空筛选」，空结果提示「没有符合当前筛选条件的题目」并提供清空入口；390px 窄屏无横向溢出。
+- **验证**：`pnpm typecheck`、`pnpm build`、`pnpm check:secrets` 通过；`tests/unit/bank-filter.test.ts` 7/7、`pnpm run test:bank:host` 26/26、`pnpm run test:api:gateway` 28/28、`pnpm run test:v098` 46/46、`pnpm run verify:rdfz` 16/16；真实题库 + 构建产物浏览器走查 23/23（筛选渲染、组合筛选、结果同步、知识点多选与搜索、清空复位、空结果提示、移动端无溢出、无控制台错误与 4xx/5xx）。
 
 ## V0.9.8 同步说明（2026-12-22）
 
@@ -38,7 +60,7 @@
 - **双路检索互校**：新增 `gateway/embed.ts`、`locate/dual.ts`、`locate/dual-index.ts`、`routes/locate.ts`；`locate/service.ts` 由占位替换为 F 路（题库指纹）+ V 路（题干向量）互校，`needs_review` 候选 Top3 供学生裁定 `POST /api/locate/choice`；`/api/meta` 加 `features.dual_retrieval` 与 `dual_status`；`/api/ledger/:id` 返回 `locate.meta`；前端新增 `LocateChoiceCard`、`useFlow` 的 `locating` 阶段、`GradeView` 双路展示行。**rdfz 托管默认关闭向量路**：`isRdfzHosted`/`modelMode=platform` 时 `vector_state='disabled'`、不发任何出网嵌入请求、不启动索引预热，定位显式 `degraded_single`；`DATA_DIR` 只读写索引失败只降级。配置与阈值见 [docs/dual-retrieval.md](docs/dual-retrieval.md)。
 - **家长/学生多档案**：`store/db.ts` 加 `profiles` 表（保留 `asr_utterances` 等 rdfz 表）；新增 `profiles.ts`、`owner.ts`、`routes/profiles.ts`；业务路由迁移 `requireOwner(req?)`（`req` 可为空，宿主 AsyncLocalStorage）；`routes/export.ts` 默认导出当前档案、`?all=1` 导出全部档案（含 ASR 字段只按归属过滤）；模型/PDF 配额按账号累计，公共题池不按档案过滤；前端 `App.tsx` 在档案确定后按 `key={activeProfileId}` 渲染、顶栏 `ProfileSwitcher`/`ProfileManager`、`api.ts` 统一注入 `X-Profile-Id`（request/上传 XHR/PDF 下载）、`SettingsPanel` 区分账号与当前档案并支持两种导出。账号层/档案层口径见 [docs/identity-provider.md](docs/identity-provider.md)。
 - **影响范围**：旧 `db.json` 与旧定位快照零迁移（旧账号惰性生成默认档案 `owner_id === account_id`）；不带 `X-Profile-Id` 的旧接口行为不变；判题主逻辑、七类错因、强制确认、艾宾浩斯、题库只读、公共题池去标识化共享、`IdentityProvider` 契约均不变；不引入/恢复任何 OCR 模型方向，不给 `ModelRole` 加 embedding 角色，不让嵌入拖红 `live_ready`。
-- **验证**：`pnpm typecheck`、`pnpm build`、`pnpm check:secrets` 通过；`pnpm run test:unit`（含新增 `dual-retrieval.test.ts` 12 例）、`pnpm run test:dual` 21/21、`pnpm run test:profiles` 26/26、`pnpm run verify:rdfz` 16/16，以及 `test:pdf` 32/32、`test:bank:host` 12/12、`test:archive` 17/17、`test:api:gateway` 28/28、`test:identity*` / `test:local-auth` / `test:login:fallback` / `test:modes` 全通过；主库独立站回归脚本依赖 JWT/自建服务，宿主版前提不成立（详见 CHANGELOG）；页面标题与三处 `package.json` 版本为 `0.9.5`。
+- **验证**：`pnpm typecheck`、`pnpm build`、`pnpm check:secrets` 通过；`pnpm run test:unit`（含新增 `dual-retrieval.test.ts` 12 例）、`pnpm run test:dual` 21/21、`pnpm run test:profiles` 26/26、`pnpm run verify:rdfz` 16/16，以及 `test:pdf` 32/32、`test:bank:host` 26/26、`test:archive` 17/17、`test:api:gateway` 28/28、`test:identity*` / `test:local-auth` / `test:login:fallback` / `test:modes` 全通过；主库独立站回归脚本依赖 JWT/自建服务，宿主版前提不成立（详见 CHANGELOG）；页面标题与三处 `package.json` 版本为 `0.9.5`。
 - **线上**：课件需在 rdfz.ai 平台用 `pnpm build` 产物重新发布 `l_za7w8upytsyq`（AI 无法操作平台发布），发布后按《公开站点走查报告与修复任务清单-20261221》A 站 6 条复测。
 
 ## V0.9.4 同步说明（2026-12-21）
@@ -121,9 +143,9 @@
 | ②b 确认 | 强制回显确认 | 服务端三重校验（`CONFIRM_REQUIRED` / `CONFLICT_UNRESOLVED` / `STALE_CONFIRM`）；单通道新记录无强制冲突，低置信/不可辨认步骤标记为待核对，须确认才生效 |
 | ③ 定位 | 题库检索 + 未命中自解 | 命中给知识点与标准解；未命中标注"模型独立解答"并可继续 |
 | ④ 批改 | 答案 / 方法 / 3–7 步骨架 / 首错步 / 主标签 | 完整推导默认收起，确认后解锁；同批生成费曼追问（AI 优先、模板兜底，原文不下发）；**AI 步骤逻辑分步 + 逐步判分（rule/verify/compare 三档）+ 错步标记**；选择题/填空题走**直接解析**（不输出步骤）；**知识标签**（受控词表）与**权威题源**官方解答预取（托管环境默认关闭联网）；批改页**同类题推荐**（题库 + 联网补充，联网项托管默认关闭） |
-| ⑤ 复习 | 艾宾浩斯 1/2/4/7/15/30 | 做错重置；复做复用「识别→确认」链路；节点级 `rule / verify / compare` 三档判题 |
+| ⑤ 复习 | 艾宾浩斯 1/2/4/7/15/30 | 做错重置；复做进入先展示原题（照片/题干/知识点/上次错步，标准解隐藏），只要求拍这次的作答 → 范围确认 → AI 重识别 → 核对确认；节点级 `rule / verify / compare` 三档判题 |
 | ⑥ 费曼 | 固定 2 轮：讲解 → 同点重讲 | 页内新增**原题展示**与**复做过程拍照上传**（照片仅存档对照，不参与评分）；追问优先取首次批改定向探针并支持题目级探针池与错步靶点；模板只填槽、术语闸门、四维评分；仅第 2 轮 `effective_verdict` 回写掌握态 |
-| 题库 | 数据文件 + 导入/回滚 | `BANK_FILE` 存放（当前 937 题），预检/提交/回滚全程可审计；`/api/admin/bank/*` 用 `ADMIN_TOKEN` 鉴权 |
+| 题库 | 数据文件 + 导入/回滚 | `BANK_FILE` 存放（当前 937 题），预检/提交/回滚全程可审计；`/api/admin/bank/*` 用 `ADMIN_TOKEN` 鉴权；`/api/bank/questions` 支持年级/册次/难度/知识点组合筛选与 `facets` 分面（V0.9.9） |
 | 复制错题 | 同题新作答 | 题干带出、只补步骤、沿用本题标准解；不新增台账卡片与复习计划 |
 | 数据导出 | 带走自己的记录 | `GET /api/export`，只导本人数据；图片仍按宿主身份鉴权，导出不含追问原文与密钥 |
 | ⑦ PDF 归档 | 单题导出 / 勾选合订 | 服务端渲染 A4 归档：封面 + 错因与掌握态统计 + 逐题（原图缩略、学生步骤、首错步高亮、标准骨架、完整推导、答案、判定依据、讲解结论、复习记录）+ 免责声明；公式转 MathML，不依赖 KaTeX 字体；同内容按 `content_hash` 复用，不重复渲染；无渲染器时降级为可打印 HTML |
@@ -284,7 +306,7 @@ python -m pip install sympy antlr4-python3-runtime==4.11
 1. **上传与范围确认**：点「拍照」或拖入图片，上传后进入「题目范围确认」页，拖动方框/四角圆点（或键盘方向键）圈出要识别的题目范围，点「确认范围并开始识别」；可勾选"本题来自真题/考试原卷"，勾选后仅作为来源标记，图片与文本仍会发送至第三方模型处理。
 2. **识别与确认**：等待大模型单通道识别完成（大模型识别题目与手写步骤 → 按学生逻辑分步 → 官方解答检索 → 整理确认页），逐条核对题干与手写步骤；低置信/不可辨认步骤须确认后才能进入下一步。
 3. **定位与批改**：确认后自动检索题库；查看首错步、错因标签与完整推导。
-4. **复习**：批改完成即进入艾宾浩斯队列（次日首次复习）；「今日复习」中可原地复做。
+4. **复习**：批改完成即进入艾宾浩斯队列（次日首次复习）；在「今日复习」、台账或批改页点「复做」进入复做模式：先展示原题（照片、题干、知识点、上次错步，标准解隐藏），对照原题在纸上重做后只拍这次的作答过程上传 → 范围确认 → AI 重识别 → 逐条确认 → 按节点判题；失败保留照片可一键重试。
 5. **费曼**：在批改页点「讲给同学听」，两轮后给出掌握判定并回写台账。
 6. **台账**：按错因、掌握态筛选，查看统计与单题详情。
 
@@ -496,10 +518,11 @@ pnpm run test:bench     # 5000 条数据下的写入基准
 
 # 宿主模式（无登录）：直接注入 lessonRequests 上下文 + 数据作用域
 pnpm run test:identity:host    # 身份契约在宿主下的 13 条断言
-pnpm run test:bank:host        # 题库加载、列表、状态（12 条）
+pnpm run test:bank:host        # 题库加载、列表、组合筛选与分面、状态（26 条）
 pnpm run test:bank:import      # 导入预检/提交/回滚（9 条）
 pnpm run test:capture:copy     # 原图直传、追问预生成、导出、复制错题、交叉隔离（28 条）
 pnpm run test:v098             # V0.9.8 宿主验收：托管规则、单通道识别、范围确认、确认与批改（46 条）
+pnpm run test:redo             # V0.9.9 复做模式：原题上下文/权限/不泄露标准解 + 前端引导静态约束（32 条）
 pnpm run test:pdf              # PDF 归档：内容/合规/自包含/幂等/合订/越权/降级/配额（32 条）
 
 # 接入自检（需先 pnpm build）
