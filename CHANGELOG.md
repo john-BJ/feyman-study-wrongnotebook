@@ -2,6 +2,29 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.15] - 2026-12-25
+
+基线 `0.9.14`。用户端体验调整：移除确认页面向用户的冗长操作说明横幅；另一处「官方题源检索未启用」提示经排查为托管环境默认策略/环境变量配置所致，本版不改代码。
+
+### 确认页精简（`apps/web/src/pages/ConfirmView.tsx`）
+
+- 删除步骤列表上方整段信息横幅（「左边原图、右边识别文本。这里的『一步』已按你的书写逻辑合并……默认只展示人话版手写过程；点某一步右侧的『▾ 详情』可改文字、改公式、拆分/合并/重排。确认之前，识别结果不生效。」），避免说明性文案干扰用户确认。
+- 未改动任何交互与数据逻辑：`StepCard` 步骤卡片与「▾ 详情」内编辑（改文字/公式、拆分/合并/重排、划掉/恢复）、撤销栈、`＋ 补充一步`、返回、二次确认与移动端操作栏均保持原样；复做模式横幅、预取提示、冲突提示、低置信/警告提示均保留。
+
+### 第二处提示排查（未改代码）
+
+- 截图「识别期已在后台查权威题库：官方题源检索未启用（OFFICIAL_SOLUTION=0 或 OFFICIAL_PROVIDER=none），本次没有查权威题库」来自 `apps/server/src/modules/official/index.ts`：当 `!env.official.enabled || env.official.provider === 'none'` 时返回 `enabled=false` 与该 `notice`；`answer-prefetch.ts` 将其记为 `state='skipped'` 并透传 `notice`，`ConfirmView.tsx` 原样展示。
+- **结论：环境变量/部署配置问题，不是代码缺陷。** `apps/server/src/env.ts` 中 `enabled` 解析顺序：`OFFICIAL_SOLUTION` 显式设置时以其为准（`0` 关闭）；未设置时 `!isRdfzHosted`，即检测到宿主注入的 `RDFZ_APPLICATION_TOKEN`（rdfz.ai 托管环境）默认关闭、自托管默认开启。`provider` 显式 `OFFICIAL_PROVIDER=none` 时也会落入该分支。
+- 本地实测（`tsx` 直接解析 `env` 并调用 `lookupOfficialSolution`）：无 `RDFZ_APPLICATION_TOKEN`/无 `OFFICIAL_*` → `enabled=true, provider=html`（实际检索 11/11 站点后返回未命中）；带 `RDFZ_APPLICATION_TOKEN` → `enabled=false` 并返回该 `notice`；再加 `OFFICIAL_SOLUTION=1` → `enabled=true`；`OFFICIAL_SOLUTION=0` 或 `OFFICIAL_PROVIDER=none` → 同一 `notice`。与线上截图一致。
+- 如需启用：部署环境设置 `OFFICIAL_SOLUTION=1`（且不设 `OFFICIAL_PROVIDER=none`，默认 `html`），并确认托管容器可出网访问 `cn.bing.com` 及题源站点；否则会从 `skipped` 变为超时/失败/miss 提示。
+
+### 验证
+
+- 新增 `tests/unit/confirm-view-v0915.test.ts`：静态断言确认页不再包含被移除的三段文案，同时保留 `<StepCard>`、「＋ 补充一步」、「确认无误，进入批改 / 开始复做判题」以及第二处预取提示。
+- `scripts/qa-multiupload.ts` 单图确认页新增渲染断言：页面文本不含「左边原图、右边识别文本」「默认只展示人话版手写过程」。
+- 回归：`pnpm run typecheck`、`pnpm run test:unit`、`pnpm run test:v098`、`pnpm run test:multiupload`、`pnpm run test:api:gateway`、`pnpm run build`（标题 `V0.9.15`）、`pnpm run verify:rdfz`、`pnpm run check:secrets` 全部通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.15`；Git 标签 `V0.9.15`。
+
 ## [0.9.14] - 2026-12-25
 
 基线 `0.9.13`。针对「批改并生成标准答案（标答）」响应卡顿、耗时过长：排查确认两处串行/重复 AI 调用是主因 —— ① `gradeConfirmed` 先 `judgeNodes`（`reason` verify）再 `auditStudentSteps`（`step_audit` verify），两次独立 AI 请求串行等待；② 识别期 `startPrefetch` 已并行发起官方检索 + 模型解题，但定位阶段只等 `OFFICIAL_PREFETCH_WAIT_MS`（默认 1.5s），若模型解答仍在飞会再次发起一次完整 `solveWithAgent`，重复消耗一次解题 AI 请求并拉长等待。本版将独立任务并行/复用，保持结果与输出格式不变。

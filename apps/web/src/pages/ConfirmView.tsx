@@ -237,12 +237,6 @@ export function ConfirmView({ flow }: { flow: FlowApi }) {
             </Banner>
           )}
 
-          <Banner tone="info">
-            左边原图、右边识别文本。这里的「一步」已按你的书写逻辑合并（识别先把整页写全，再分步）。
-            默认只展示人话版手写过程；点某一步右侧的「▾ 详情」可改文字、改公式、拆分/合并/重排。
-            <strong>确认之前，识别结果不生效。</strong>
-          </Banner>
-
           {state.prefetch && (() => {
             const official = state.prefetch.official
             const prefetchSkipped = state.prefetch.status === 'skipped' || !state.prefetch.query_stem

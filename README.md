@@ -2,11 +2,18 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.14-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.15-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.14**（批改与标答生成并行优化：节点级判题 ∥ 逐步审计并行请求、标答复用识别期在飞模型解答，减少等待与重复 AI 调用）
+**当前版本：V0.9.15**（确认页精简：移除面向用户的长操作说明横幅，降低界面干扰；官方题源检索提示为托管环境配置所致，本版不改代码）
+
+## V0.9.15 更新说明（2026-12-25）
+
+- **移除确认页冗长操作说明横幅**：`apps/web/src/pages/ConfirmView.tsx` 删除「左边原图、右边识别文本。这里的『一步』已按你的书写逻辑合并……确认之前，识别结果不生效。」整段 `Banner`，避免工程/使用说明文案占用用户注意力；步骤卡片、`▾ 详情` 展开后的编辑能力（改文字/公式、拆分/合并/重排）、撤销、补录步骤、二次确认等原有交互全部保留。
+- **第二处提示（官方题源检索未启用）经排查为环境配置所致，未改代码**：该提示来自 `apps/server/src/modules/official/index.ts` 在 `!env.official.enabled || env.official.provider === 'none'` 时的 `notice`。`apps/server/src/env.ts` 的规则是：显式 `OFFICIAL_SOLUTION` 优先（`0` 关、`1` 开）；未设置时，检测到托管注入的 `RDFZ_APPLICATION_TOKEN`（rdfz.ai 托管环境）默认关闭，自托管默认开启；`OFFICIAL_PROVIDER=none` 也会关闭。因此 rdfz.ai 线上默认会出现该提示，属于托管默认策略/环境变量结果，不是代码缺陷。如需开启：在部署环境显式设置 `OFFICIAL_SOLUTION=1`（且 `OFFICIAL_PROVIDER` 不为 `none`，默认 `html`），并确认容器可出网访问 `cn.bing.com` 与题源站点。
+- **验证**：新增 `tests/unit/confirm-view-v0915.test.ts`（静态断言确认页不再含该说明文案且关键入口保留）；`scripts/qa-multiupload.ts` 单图确认页新增「不再展示冗长操作说明横幅」渲染断言；`typecheck`、`test:unit`、`test:v098`、`test:multiupload`、`build`（页面标题 `V0.9.15`）、`check:secrets`、`verify:rdfz` 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.15`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.15]`。
 
 ## V0.9.14 更新说明（2026-12-25）
 

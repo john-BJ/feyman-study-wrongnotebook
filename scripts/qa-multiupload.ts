@@ -427,6 +427,7 @@ async function main() {
     const confirmText = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, '')
     check(confirmText.includes('返回上一步（重拍/重选）'), '单题确认页保持「← 返回上一步（重拍/重选）」')
     check(!confirmText.includes('返回题目列表'), '单题确认页不出现批次「返回题目列表」')
+    check(!confirmText.includes('左边原图、右边识别文本') && !confirmText.includes('默认只展示人话版手写过程'), 'V0.9.15：单题确认页不再展示冗长操作说明横幅')
     await confirmCurrentQuestion(page, false)
     await page.waitForFunction(() => /#\/grade\/task_grade_preview_/.test(location.href), { timeout: 20000 })
     await waitText(page, '再拍一道', 15000)
