@@ -72,7 +72,6 @@ const out = {
     derivation: parse(r.derivation_json, []),
     created_at: r.created_at,
   })),
-  notes: rows('notes'),
   review_schedules: rows('review_schedules'),
   review_attempts: rows('review_attempts').map((r) => {
     const { node_judgement_json, ...rest } = r

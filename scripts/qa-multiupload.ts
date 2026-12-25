@@ -500,7 +500,47 @@ async function main() {
     const gradeText = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, '')
     check(gradeText.includes('本题闭环完成') && gradeText.includes('再拍一道'), '单题批改结果显示完整（闭环完成 / 再拍一道）')
     check(!gradeText.includes('返回题目列表'), '单题批改结果页不出现批次「返回题目列表」')
+    check(!gradeText.includes('自由补充') && !gradeText.includes('保存补充'), 'V0.9.15：批改页已彻底移除「自由补充」卡片')
     await page.screenshot({ path: path.join(OUT, 'v0910-C1-single-solution-grade.png'), fullPage: true })
+
+    // V0.9.15：台账详情 vs 看解析职责分离
+    check(await clickVisible(page, '台账'), '批改后点击「台账」进入台账列表')
+    await page.waitForSelector('.ledger-row', { timeout: 15000 })
+    check(await clickVisible(page, '详情', '.ledger-row'), '台账列表点击「详情」进入记录详情')
+    await waitText(page, '本次批改分析', 15000)
+    const detailText = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, '')
+    check(detailText.includes('本次批改分析') && detailText.includes('判定依据'), '详情展示历史批改分析（只读）')
+    check(detailText.includes('应该做的') && detailText.includes('首错步'), '详情保留首错步 / 应做步骤等历史错题分析')
+    check(!detailText.includes('解题骨架') && !detailText.includes('标准答案') && !detailText.includes('自由补充'), '详情不再展示标准答案 / 解题骨架 / 自由补充')
+    await page.screenshot({ path: path.join(OUT, 'v0915-ledger-detail.png'), fullPage: true })
+    check(await clickVisible(page, '看解析'), '详情页点击「看解析」')
+    await page.waitForFunction(() => /#\/solution\//.test(location.hash), { timeout: 10000 })
+    await page.waitForSelector('.solution-view', { timeout: 15000 })
+    await page.waitForSelector('.solution-view .derivation .line', { timeout: 15000 })
+    const solutionHash = await page.evaluate(() => location.hash)
+    check(/^#\/solution\//.test(solutionHash), '看解析进入独立 /solution/:id 标准答案页', solutionHash)
+    const solutionText = (await page.evaluate(() => document.querySelector('.solution-view')?.textContent ?? '')).replace(/\s+/g, '')
+    check(
+      solutionText.includes('标准答案与解析') && solutionText.includes('标准答案') && solutionText.includes('标准解题步骤') && solutionText.includes('完整推导'),
+      '看解析页展示标准答案 / 标准解题步骤 / 完整推导',
+    )
+    check(
+      !solutionText.includes('逐步判定') && !solutionText.includes('本次批改分析') && !solutionText.includes('首错步') && !solutionText.includes('判定依据') && !solutionText.includes('标记错步') && !solutionText.includes('置信度'),
+      '看解析页不再展示历史错题分析（首错步 / 逐步判定 / 错因 / 置信度）',
+      solutionText.slice(0, 200),
+    )
+    check((await page.$('.solution-view .error-card')) === null, '看解析页不渲染历史批改错误卡片')
+    await page.screenshot({ path: path.join(OUT, 'v0915-solution-view.png'), fullPage: true })
+    check(await clickVisible(page, '返回台账'), '看解析页点击「返回台账」')
+    await page.waitForSelector('.ledger-row', { timeout: 15000 })
+    check(await clickVisible(page, '看解析', '.ledger-row'), '台账列表点击「看解析」')
+    await page.waitForSelector('.solution-view', { timeout: 15000 })
+    check(/^#\/solution\//.test(await page.evaluate(() => location.hash)), '台账列表「看解析」同样进入纯标准答案页')
+    check(await clickVisible(page, '今日复习'), '点击「今日复习」')
+    await page.waitForSelector('.review-row', { timeout: 15000 })
+    check(await clickVisible(page, '看解析', '.review-row'), '今日复习列表点击「看解析」')
+    await page.waitForSelector('.solution-view', { timeout: 15000 })
+    check(/^#\/solution\//.test(await page.evaluate(() => location.hash)), '今日复习「看解析」同样进入纯标准答案页')
     await page.close()
   }
 

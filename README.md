@@ -2,11 +2,20 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.14.2-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.15-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.14.2**（批改页「接下来做什么」按钮组修复：移除整体降透明度，提升次级按钮描边/文字/悬停可点击感；基线包含 V0.9.15 全部改动）
+**当前版本：V0.9.15**（台账职责分离：「详情」=记录档案与历史批改分析，「看解析」=仅标准答案；彻底删除「自由补充」；确认页精简与批改页按钮可点击感修复）
+
+## V0.9.15 更新说明（2026-12-25）
+
+- **台账职责分离（本轮）**：新增独立「看解析」页 `apps/web/src/pages/SolutionView.tsx` 与路由 `#/solution/:id`，仅展示标准答案、方法、标准解题步骤与完整推导（进入即加载，不展示首错步、逐步判定、错因、置信度、标记错步等历史错题分析）；`LedgerView` / `LedgerDetailView` / `ReviewView` 的「看解析」统一改为 `onSolution` → `/solution/:id`，旧 `#/grade/:id` 仅保留给刚批改完成的结果页。`LedgerDetailView`（详情）不再展示「解题骨架 / 标准答案」，改为只读「本次批改分析（历史记录）」并保留题干、知识点、复习/费曼/补做记录与操作区。
+- **彻底删除「自由补充」（本轮）**：`GradeView` 移除「自由补充」卡片、输入框、保存按钮及 `note/saving/noteError/saveNote` 逻辑；`api.ts` 删除 `saveNote`；`lib/types.ts` 删除 `student_free_note`；服务端删除 `PATCH /api/gradings/:task_id/note` 与 `getNote/upsertNote`、`NoteRec`、`notes` 表、`notes.journal` 回放，`/api/gradings/:id` 与 `/api/records/:id` 不再返回备注字段；加载旧库时清理遗留 `notes` 字段；`preview-mock.mjs`、`qa-wrong-steps.mjs`、`export-sqlite-to-json.mjs`、`bench-store.ts` 同步清理（基准改用错步标记写入）。
+- **验证（本轮）**：新增 `tests/unit/ledger-solution-v0915.test.ts`（5 条）；`scripts/qa-multiupload.ts` 新增详情/看解析/三入口/批改页无自由补充渲染断言；`scripts/qa-v098-host.ts` 新增 note 接口 404 与字段移除断言；`typecheck`（server/web）、`test:unit` **185/185**、`test:v098` **49/49**、`test:api:gateway` **28/28**、`test:multiupload` **98/98**、`verify:rdfz` **16/16**、`build`（页面标题 `V0.9.15`）、`check:secrets` 通过；走查截图 `shots/v0915-ledger-detail.png`、`shots/v0915-solution-view.png`（不入库）。
+- **移除确认页冗长操作说明横幅（V0.9.15 初版）**：`ConfirmView.tsx` 删除客户端操作说明横幅（左边原图/右边识别文本、详情引导、确认前不生效），保留步骤卡片、详情编辑、撤销、补录、二次确认、复做与预取提示。
+- **官方题源检索未启用提示（排查，未改代码）**：托管环境（`RDFZ_APPLICATION_TOKEN`）未显式 `OFFICIAL_SOLUTION=1` 时默认关闭；或 `OFFICIAL_SOLUTION=0` / `OFFICIAL_PROVIDER=none`。属环境变量/部署配置，非代码缺陷；如需开启设 `OFFICIAL_SOLUTION=1` 并确认容器可出网访问 `cn.bing.com` 与题源站点。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.15`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.15]`。
 
 ## V0.9.14.2 更新说明（2026-12-25）
 
@@ -15,13 +24,6 @@
 - **自由补充功能评估（仅建议，未改代码）**：`GradeView` 的「自由补充」仅写入个人 `notes` 表（≤500 字、仅本人可见），不参与判分/错因标签/台账统计，也未在台账详情、导出与 PDF 中复用；删除入口或改造成「结构化反思 + AI 摘要与建议错因标签（用户确认、不自动改主标签/统计）」的可行性评估见本轮交付说明。
 - **验证**：新增 `tests/unit/grade-actions-style-v09142.test.ts`；`scripts/qa-multiupload.ts` 批改页新增 4 条渲染断言（按钮组 opacity、可点击按钮文字对比度、次级按钮描边对比度、主按钮强调色）；`typecheck`、`test:unit` **180/180**、`test:v098` **46/46**、`test:api:gateway` **28/28**、`test:multiupload` **81/81**、`build`（标题 `V0.9.14.2`）、`verify:rdfz`、`check:secrets` 通过。
 - **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.14.2`；基线 `c82f2ca`（V0.9.15），版本号按本轮要求标记为 `0.9.14.2`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.14.2]`。
-
-## V0.9.15 更新说明（2026-12-25）
-
-- **移除确认页冗长操作说明横幅**：`apps/web/src/pages/ConfirmView.tsx` 删除「左边原图、右边识别文本。这里的『一步』已按你的书写逻辑合并……确认之前，识别结果不生效。」整段 `Banner`，避免工程/使用说明文案占用用户注意力；步骤卡片、`▾ 详情` 展开后的编辑能力（改文字/公式、拆分/合并/重排）、撤销、补录步骤、二次确认等原有交互全部保留。
-- **第二处提示（官方题源检索未启用）经排查为环境配置所致，未改代码**：该提示来自 `apps/server/src/modules/official/index.ts` 在 `!env.official.enabled || env.official.provider === 'none'` 时的 `notice`。`apps/server/src/env.ts` 的规则是：显式 `OFFICIAL_SOLUTION` 优先（`0` 关、`1` 开）；未设置时，检测到托管注入的 `RDFZ_APPLICATION_TOKEN`（rdfz.ai 托管环境）默认关闭，自托管默认开启；`OFFICIAL_PROVIDER=none` 也会关闭。因此 rdfz.ai 线上默认会出现该提示，属于托管默认策略/环境变量结果，不是代码缺陷。如需开启：在部署环境显式设置 `OFFICIAL_SOLUTION=1`（且 `OFFICIAL_PROVIDER` 不为 `none`，默认 `html`），并确认容器可出网访问 `cn.bing.com` 与题源站点。
-- **验证**：新增 `tests/unit/confirm-view-v0915.test.ts`（静态断言确认页不再含该说明文案且关键入口保留）；`scripts/qa-multiupload.ts` 单图确认页新增「不再展示冗长操作说明横幅」渲染断言；`typecheck`、`test:unit`、`test:v098`、`test:multiupload`、`build`（页面标题 `V0.9.15`）、`check:secrets`、`verify:rdfz` 通过。
-- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.15`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.15]`。
 
 ## V0.9.14 更新说明（2026-12-25）
 
@@ -176,7 +178,7 @@
 
 - **不确定即标注**：低置信、未检索到、无法判定都是合法输出；证据不足时给依据、不下结论。
 - **不编造**：无判据的节点标 `no_rubric`；题库未命中时标 `provenance`，不伪装成官方解析。
-- **错因单一**：主标签固定七选一（概念误用 / 条件遗漏 / 公式误用 / 符号错误 / 跳步 / 计算失误 / 审题偏差），自由补充仅本人可见、不入统计。
+- **错因单一**：主标签固定七选一（概念误用 / 条件遗漏 / 公式误用 / 符号错误 / 跳步 / 计算失误 / 审题偏差）；不提供自由文本备注，避免自由文本流入统计。
 - **公式保真**：统一输出 LaTeX，交 KaTeX 渲染；坏公式降级为源码 + 提示，不使页面崩溃。
 - **密钥只存服务端**：默认/未配置直连时经 BFF 调用宿主 `runtimeServices.chatCompletion`（免填 Key）；可选的直连模型与 API Key 也只从服务端环境变量/哈希存储读取，前端不直连模型，统一经网关调用。
 

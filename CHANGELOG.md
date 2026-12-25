@@ -2,6 +2,35 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.15] - 2026-12-25
+
+基线 `0.9.14`（含 `0.9.14.2` 批改页按钮可点击感修复）。本版包含：① 台账「详情」与「看解析」职责分离：详情=记录档案与历史批改分析，看解析=仅标准答案（独立 `#/solution/:id`）；② 彻底删除「自由补充」前后端、存储、类型与脚本残留；③ 确认页移除面向用户的冗长操作说明横幅；官方题源检索未启用提示经排查为托管环境配置（未改代码）；④ 批改页按钮组去除整组降透明度（见 `0.9.14.2` 记录）。
+
+### 台账职责分离（`apps/web`）
+
+- 新增 `pages/SolutionView.tsx` 与路由 `#/solution/:id`（`lib/router.ts`、`App.tsx`）：仅展示标准答案、方法、标准解题步骤（`AiSolutionSteps readOnly`，不传 `wrongSteps/nodeJudgements/origSteps`）与完整推导（`GET /api/gradings/:task_id/derivation`，进入即加载）；不展示首错步、逐步判定、错因标签、置信度、标记错步等历史错题分析。
+- `LedgerView` / `LedgerDetailView` / `ReviewView` 的「看解析」统一改为 `onSolution` → `/solution/:id`；旧 `#/grade/:id` 仅保留给刚完成批改的结果页与直达链接，流程不变；`solution` 路由高亮台账 tab。
+- `LedgerDetailView` 移除「解题骨架 / 标准答案」区块，新增只读「本次批改分析（历史记录，仅供回顾）」：总体结果、首错因、首错步、置信度、你写的/应该做的、判定依据、次生错误、逐步判定与手动标记错步；题干、知识点、来源、复习/费曼/补做记录与操作区保留。
+
+### 彻底删除「自由补充」
+
+- 前端：`GradeView.tsx` 删除「自由补充」卡片、输入框、保存按钮与 `note/saving/noteError/saveNote` 状态逻辑；`lib/api.ts` 删除 `saveNote`；`lib/types.ts` 删除 `student_free_note`。
+- 后端：`routes/flow.ts` 删除 `PATCH /api/gradings/:task_id/note`，`GET /api/gradings/:task_id` 不再读取/返回备注；`routes/records.ts` 不再读取/返回备注；`store/db.ts` 删除 `NoteRec`、`notes` 表键、`notes.journal` 回放、`getNote/upsertNote`，加载旧库时清理遗留 `notes` 字段。
+- 残留清理：`preview-mock.mjs`、`qa-wrong-steps.mjs`、`export-sqlite-to-json.mjs`、`bench-store.ts`（基准改用错步标记写入）同步去除 notes/备注逻辑。
+
+### 确认页精简与提示排查（V0.9.15 初版）
+
+- `ConfirmView.tsx` 删除客户端操作说明横幅（左边原图/右边识别文本、详情引导、确认前不生效），保留步骤卡片、详情编辑、撤销、补录、二次确认、复做与预取提示。
+- 官方题源未启用提示排查结论不变：托管环境（`RDFZ_APPLICATION_TOKEN`）且未显式 `OFFICIAL_SOLUTION=1` 时默认关闭，`OFFICIAL_SOLUTION=0` 或 `OFFICIAL_PROVIDER=none` 也会关闭，属环境变量/部署配置，非代码缺陷；本版未改该逻辑。
+
+### 验证
+
+- 新增 `tests/unit/ledger-solution-v0915.test.ts`（5 条：路由与旧 grade 保留、三入口收敛、SolutionView 仅标准答案、LedgerDetailView 职责、自由补充残留清理）；`test:unit` **185/185**。
+- `scripts/qa-multiupload.ts` 新增渲染断言（批改页无自由补充；详情含历史批改分析且无标准答案/解题骨架；看解析仅标准答案且无历史分析/错误卡片；列表/详情/今日复习三入口均进入 `#/solution/:id`）；`test:multiupload` **98/98** 通过；走查截图 `shots/v0915-ledger-detail.png`、`shots/v0915-solution-view.png`（不入库）。
+- `scripts/qa-v098-host.ts` 新增 3 条断言（`PATCH /api/gradings/:id/note` → 404、批改结果/记录详情不含 `student_free_note`）；`test:v098` **49/49**。
+- 回归：`pnpm run typecheck`（server/web）、`pnpm run test:unit`、`pnpm run test:v098`、`pnpm run test:api:gateway` **28/28**、`pnpm run test:multiupload`、`pnpm run verify:rdfz` **16/16**、`pnpm run build`（页面标题 `V0.9.15`）、`pnpm run check:secrets` 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.15`；Git 标签 `V0.9.15` 更新至本版提交（原 `V0.9.15` 标记的确认页精简改动已包含在本版）。
+
 ## [0.9.14.2] - 2026-12-25
 
 基线 `c82f2ca`（V0.9.15；版本号按本轮发布要求标记为 `0.9.14.2`）。修复批改页「接下来做什么」按钮组发灰、亮度不足、容易被误认为禁用的问题；「自由补充」仅完成可行性与建议评估，未改代码。
@@ -24,29 +53,6 @@
 - `scripts/qa-multiupload.ts` 批改页新增 4 条渲染断言（按钮组 `opacity=1`、可点击按钮满亮度且文字对比度 ≥4.5、次级按钮描边对比度 ≥1.8、主按钮保持强调色）；`test:multiupload` **81/81** 通过；截图 `shots/v0910-C1-single-solution-grade.png`（走查产物，不入库）。
 - 回归：`pnpm run typecheck`、`pnpm run test:unit` **180/180**、`pnpm run test:v098` **46/46**、`pnpm run test:api:gateway` **28/28**、`pnpm run test:multiupload` **81/81**、`pnpm run build`（页面标题 `V0.9.14.2`）、`pnpm run verify:rdfz` **16/16**、`pnpm run check:secrets` 通过。
 - **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.14.2`；Git 标签 `V0.9.14.2`。
-
-## [0.9.15] - 2026-12-25
-
-基线 `0.9.14`。用户端体验调整：移除确认页面向用户的冗长操作说明横幅；另一处「官方题源检索未启用」提示经排查为托管环境默认策略/环境变量配置所致，本版不改代码。
-
-### 确认页精简（`apps/web/src/pages/ConfirmView.tsx`）
-
-- 删除步骤列表上方整段信息横幅（「左边原图、右边识别文本。这里的『一步』已按你的书写逻辑合并……默认只展示人话版手写过程；点某一步右侧的『▾ 详情』可改文字、改公式、拆分/合并/重排。确认之前，识别结果不生效。」），避免说明性文案干扰用户确认。
-- 未改动任何交互与数据逻辑：`StepCard` 步骤卡片与「▾ 详情」内编辑（改文字/公式、拆分/合并/重排、划掉/恢复）、撤销栈、`＋ 补充一步`、返回、二次确认与移动端操作栏均保持原样；复做模式横幅、预取提示、冲突提示、低置信/警告提示均保留。
-
-### 第二处提示排查（未改代码）
-
-- 截图「识别期已在后台查权威题库：官方题源检索未启用（OFFICIAL_SOLUTION=0 或 OFFICIAL_PROVIDER=none），本次没有查权威题库」来自 `apps/server/src/modules/official/index.ts`：当 `!env.official.enabled || env.official.provider === 'none'` 时返回 `enabled=false` 与该 `notice`；`answer-prefetch.ts` 将其记为 `state='skipped'` 并透传 `notice`，`ConfirmView.tsx` 原样展示。
-- **结论：环境变量/部署配置问题，不是代码缺陷。** `apps/server/src/env.ts` 中 `enabled` 解析顺序：`OFFICIAL_SOLUTION` 显式设置时以其为准（`0` 关闭）；未设置时 `!isRdfzHosted`，即检测到宿主注入的 `RDFZ_APPLICATION_TOKEN`（rdfz.ai 托管环境）默认关闭、自托管默认开启。`provider` 显式 `OFFICIAL_PROVIDER=none` 时也会落入该分支。
-- 本地实测（`tsx` 直接解析 `env` 并调用 `lookupOfficialSolution`）：无 `RDFZ_APPLICATION_TOKEN`/无 `OFFICIAL_*` → `enabled=true, provider=html`（实际检索 11/11 站点后返回未命中）；带 `RDFZ_APPLICATION_TOKEN` → `enabled=false` 并返回该 `notice`；再加 `OFFICIAL_SOLUTION=1` → `enabled=true`；`OFFICIAL_SOLUTION=0` 或 `OFFICIAL_PROVIDER=none` → 同一 `notice`。与线上截图一致。
-- 如需启用：部署环境设置 `OFFICIAL_SOLUTION=1`（且不设 `OFFICIAL_PROVIDER=none`，默认 `html`），并确认托管容器可出网访问 `cn.bing.com` 及题源站点；否则会从 `skipped` 变为超时/失败/miss 提示。
-
-### 验证
-
-- 新增 `tests/unit/confirm-view-v0915.test.ts`：静态断言确认页不再包含被移除的三段文案，同时保留 `<StepCard>`、「＋ 补充一步」、「确认无误，进入批改 / 开始复做判题」以及第二处预取提示。
-- `scripts/qa-multiupload.ts` 单图确认页新增渲染断言：页面文本不含「左边原图、右边识别文本」「默认只展示人话版手写过程」。
-- 回归：`pnpm run typecheck`、`pnpm run test:unit`、`pnpm run test:v098`、`pnpm run test:multiupload`、`pnpm run test:api:gateway`、`pnpm run build`（标题 `V0.9.15`）、`pnpm run verify:rdfz`、`pnpm run check:secrets` 全部通过。
-- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.15`；Git 标签 `V0.9.15`。
 
 ## [0.9.14] - 2026-12-25
 

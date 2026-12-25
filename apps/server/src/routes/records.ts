@@ -50,11 +50,9 @@ export default async function recordRoutes(app: FastifyInstance) {
       const { err } = await import('../lib/errors')
       throw err.notFound('记录')
     }
-    const note = repo.getNote(task_id)
     return {
       ...g.result,
       wrong_steps: g.wrong_steps ?? [],
-      student_free_note: note?.note ?? '',
       created_at: g.created_at,
       confirm_id: g.confirm_id,
       source: g.source ?? 'ocr',

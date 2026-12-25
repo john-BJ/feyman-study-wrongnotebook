@@ -1,5 +1,5 @@
 /**
- * BUG-06 存储写入基准：5000 条批改记录下测备注写入与合并落盘。
+ * BUG-06 存储写入基准：5000 条批改记录下测错步标记写入与落盘。
  * 用法：DATA_DIR=.qa/bench pnpm exec tsx scripts/bench-store.ts
  */
 import fs from 'node:fs'
@@ -56,14 +56,14 @@ async function main() {
   const size = fs.statSync(`${process.env.DATA_DIR}/db.json`).size
   console.log(`数据：${N} 条批改，db.json ${(size / 1024 / 1024).toFixed(1)}MB`)
 
-  // 单次备注写入（接口路径：追加日志后立即返回）
+  // 单次错步标记写入（接口路径）
   const single: number[] = []
   for (let i = 0; i < 20; i++) {
     const t0 = performance.now()
-    repo.upsertNote(`g_bench_${i}`, 'u_demo', `note-${i}`)
+    repo.setWrongSteps(`g_bench_${i}`, 'u_demo', [1])
     single.push(performance.now() - t0)
   }
-  console.log(`单次备注写入（接口路径）P95 ${p95(single).toFixed(2)}ms / max ${Math.max(...single).toFixed(2)}ms`)
+  console.log(`单次错步标记写入（接口路径）P95 ${p95(single).toFixed(2)}ms / max ${Math.max(...single).toFixed(2)}ms`)
 
   // 整库快照耗时（后台合并，不阻塞接口）
   const snap: number[] = []
@@ -78,7 +78,7 @@ async function main() {
   const t0 = performance.now()
   await Promise.all(
     Array.from({ length: 20 }, async (_, i) => {
-      repo.upsertNote(`g_bench_${100 + i}`, 'u_demo', `burst-${i}`)
+      repo.setWrongSteps(`g_bench_${100 + i}`, 'u_demo', [i + 1])
     }),
   )
   await repo.settle()
@@ -93,7 +93,7 @@ async function main() {
     maxLag = Math.max(maxLag, now2 - last - 20)
     last = now2
   }, 20)
-  repo.upsertNote('g_bench_200', 'u_demo', 'lag-probe')
+  repo.setWrongSteps('g_bench_200', 'u_demo', [1])
   await repo.settle()
   await new Promise((r) => setTimeout(r, 60))
   clearInterval(timer)

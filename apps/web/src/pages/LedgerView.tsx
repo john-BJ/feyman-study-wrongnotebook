@@ -13,13 +13,13 @@ const PAGE_SIZE = 20
 
 export function LedgerView({
   onDetail,
-  onGrade,
+  onSolution,
   onFeynman,
   onRedo,
   onCopy,
 }: {
   onDetail: (gradeTaskId: string) => void
-  onGrade: (gradeTaskId: string) => void
+  onSolution: (gradeTaskId: string) => void
   onFeynman: (gradeTaskId: string) => void
   onRedo: (gradeTaskId: string) => void
   onCopy: (gradeTaskId: string) => void
@@ -249,7 +249,7 @@ export function LedgerView({
                 <button className="btn btn-sm" onClick={() => onDetail(r.grade_task_id)}>
                   详情
                 </button>
-                <button className="btn btn-sm" onClick={() => onGrade(r.grade_task_id)}>
+                <button className="btn btn-sm" onClick={() => onSolution(r.grade_task_id)} title="仅查看标准答案与标准解法">
                   看解析
                 </button>
                 <button className="btn btn-sm" onClick={() => onRedo(r.grade_task_id)}>

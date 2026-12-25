@@ -251,7 +251,6 @@ export const api = {
       body: JSON.stringify({ task_id, sub_id, force }),
     }),
   derivation: (task_id: string) => request<{ derivation: { text: string; latex: string | null }[]; note: string }>(`/gradings/${encodeURIComponent(task_id)}/derivation`),
-  saveNote: (task_id: string, note: string) => request<{ ok: boolean }>(`/gradings/${encodeURIComponent(task_id)}/note`, { method: 'PATCH', body: JSON.stringify({ note }) }),
   /** 错误步骤标记（AI 步骤 1…N）：只改展示状态，不影响判分 */
   setWrongSteps: (task_id: string, wrong_steps: number[]) =>
     request<{ ok: boolean; task_id: string; wrong_steps: number[]; total_steps: number }>(

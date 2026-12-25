@@ -243,7 +243,6 @@ const grade = {
     ],
     low_confidence: false,
   },
-  student_free_note: '',
 }
 
 const locate = {

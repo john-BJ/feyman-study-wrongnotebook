@@ -220,6 +220,11 @@ await asStudent(STUDENT, async (inject) => {
       (gradeResult?.overall === 'correct' || (gradeResult?.error_localization?.first_error_step ?? 0) >= 1),
     `${grading.status} ${JSON.stringify(gradeResult).slice(0, 200)}`,
   )
+  const notePatch = await inject<any>('PATCH', `/api/gradings/${gStart.data.task_id}/note`, { note: 'removed' })
+  check('V0.9.15：自由补充接口已删除（PATCH /api/gradings/:id/note → 404）', notePatch.status === 404, `${notePatch.status} ${JSON.stringify(notePatch.data).slice(0, 120)}`)
+  check('V0.9.15：批改结果不再返回 student_free_note 字段', !('student_free_note' in (gradeResult ?? {})), JSON.stringify(Object.keys(gradeResult ?? {})))
+  const recDetail = await inject<any>('GET', `/api/records/${gStart.data.task_id}`)
+  check('V0.9.15：单条记录详情不再返回 student_free_note 字段', recDetail.status === 200 && !('student_free_note' in (recDetail.data ?? {})), `${recDetail.status} ${JSON.stringify(Object.keys(recDetail.data ?? {}))}`)
 }, { chatCompletion: chatStub })
 
 /* ---------------- 8. 前端使用规则（静态约束） ---------------- */

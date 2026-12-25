@@ -2,8 +2,14 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { Badge, Banner, PanelHead, Spinner } from '../components/ui'
 import { RichText, Tex } from '../components/Tex'
-import { AiSolutionSteps } from '../components/AiSolutionSteps'
 import { exportSinglePdf } from '../lib/pdf'
+
+const OVERALL_TEXT: Record<string, string> = {
+  correct: '全对',
+  partial: '部分正确',
+  wrong: '有错',
+  unjudged: '未判定',
+}
 
 const STATE_TEXT: Record<string, { label: string; tone: 'ok' | 'warn' | 'neutral' }> = {
   mastered: { label: '已掌握', tone: 'ok' },
@@ -26,18 +32,18 @@ function sourceText(source: any): string {
   return source?.url ? `${label} · ${source.url}` : label
 }
 
-/** 台账详情：题干、知识点、首错步、骨架、复习与费曼历史、下次到期（BUG-13） */
+/** 台账详情：记录档案（题干、知识点、来源、当时的批改分析、复习/费曼/补做历史、下次到期）；标准答案归「看解析」 */
 export function LedgerDetailView({
   gradeTaskId,
   onBack,
-  onGrade,
+  onSolution,
   onFeynman,
   onRedo,
   onCopy,
 }: {
   gradeTaskId: string
   onBack: () => void
-  onGrade: () => void
+  onSolution: () => void
   onFeynman: () => void
   onRedo: () => void
   onCopy: () => void
@@ -172,23 +178,86 @@ export function LedgerDetailView({
         )}
       </section>
 
-      <section className="detail-block">
-        <h3>解题骨架</h3>
-        {/* 复用批改页同一组件：错步红底标记同步呈现，台账详情只读（不可再点） */}
-        <AiSolutionSteps
-          steps={g?.skeleton ?? []}
-          method={g?.method}
-          wrongSteps={Array.isArray(data.wrong_steps) ? data.wrong_steps : g?.wrong_steps ?? []}
-          readOnly
-          nodeJudgements={g?.node_judgement}
-          origSteps={Array.isArray(g?.orig_steps) ? g.orig_steps : undefined}
-        />
-        {g?.answer_latex && (
-          <div className="hint" style={{ marginTop: 6 }}>
-            标准答案：<Tex latex={g.answer_latex} />
-          </div>
-        )}
-      </section>
+      {(g?.error_localization || (g?.meta?.step_judgement?.length ?? 0) > 0) && (
+        <section className="detail-block">
+          <h3>本次批改分析（历史记录，仅供回顾）</h3>
+          {g?.error_localization && (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <Badge tone={g.overall === 'correct' ? 'ok' : 'warn'}>{OVERALL_TEXT[g.overall] ?? g.overall ?? '未判定'}</Badge>
+                {g.error_localization.primary_label && <Badge tone="err">{g.error_localization.primary_label}</Badge>}
+                {g.error_localization.first_error_step != null && (
+                  <Badge tone="neutral">首错步 第 {g.error_localization.first_error_step} 步</Badge>
+                )}
+                {typeof g.error_localization.confidence === 'number' && (
+                  <Badge tone="neutral">置信度 {Math.round(g.error_localization.confidence * 100)}%</Badge>
+                )}
+              </div>
+              {g.overall !== 'correct' && g.error_localization.first_error_step != null && (
+                <>
+                  <div className="error-step">
+                    <span className="k">第 {g.error_localization.first_error_step} 步 · 你写的</span>
+                    <div>{g.error_localization.step_text}</div>
+                    {g.error_localization.step_latex && (
+                      <div style={{ marginTop: 6 }}>
+                        <Tex latex={g.error_localization.step_latex} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="error-step">
+                    <span className="k">应该做的</span>
+                    <div>{g.error_localization.expected_action}</div>
+                    {g.error_localization.expected_formula && (
+                      <div style={{ marginTop: 6 }}>
+                        <Tex latex={g.error_localization.expected_formula} />
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+              {g.error_localization.basis && <div className="basis">判定依据：{g.error_localization.basis}</div>}
+            </div>
+          )}
+
+          {(g?.secondary_errors?.length ?? 0) > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div className="field-label">次生错误（不计入主错因统计）</div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {g.secondary_errors.map((s: any, i: number) => (
+                  <Badge key={`${s.step}-${i}`} tone="warn">
+                    第 {s.step} 步 · {s.label}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(g?.meta?.step_judgement?.length ?? 0) > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div className="field-label">逐步判定（按当时的作答分析，只读）</div>
+              <div className="stack" style={{ gap: 4 }}>
+                {g.meta.step_judgement.map((it: any) => (
+                  <div key={it.step} className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+                    <Badge tone={it.verdict === 'correct' ? 'ok' : it.verdict === 'wrong' ? 'err' : 'warn'}>
+                      第 {it.step} 步 · {it.verdict === 'correct' ? '成立' : it.verdict === 'wrong' ? '有误' : '待核'}
+                    </Badge>
+                    {it.label && <Badge tone="neutral">{it.label}</Badge>}
+                    <span className="hint" style={{ flex: 1 }}>
+                      {it.reason}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {Array.isArray(data.wrong_steps) && data.wrong_steps.length > 0 && (
+            <div className="hint" style={{ marginTop: 10 }}>
+              当时手动标记的错步：第 {data.wrong_steps.join('、')} 步
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="detail-block">
         <h3>复习记录</h3>
@@ -240,7 +309,7 @@ export function LedgerDetailView({
       </section>
 
       <div className="row" style={{ marginTop: 16, flexWrap: 'wrap' }}>
-        <button className="btn btn-primary" onClick={onGrade}>
+        <button className="btn btn-primary" onClick={onSolution} title="仅查看标准答案与标准解法">
           看解析
         </button>
         <button className="btn" onClick={onRedo}>

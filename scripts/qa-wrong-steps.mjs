@@ -126,7 +126,7 @@ const waitTask = async (id) => {
 }
 
 const stripDynamic = (o) => {
-  const { wrong_steps, student_free_note, ...rest } = o ?? {}
+  const { wrong_steps, ...rest } = o ?? {}
   return JSON.stringify(rest)
 }
 

@@ -792,8 +792,7 @@ export default async function flowRoutes(app: FastifyInstance) {
     const { task_id } = req.params as { task_id: string }
     const g = repo.getGrading(task_id)
     if (!g || g.owner_id !== user.user_id) throw err.notFound('批改结果')
-    const note = repo.getNote(task_id)
-    return { ...g.result, wrong_steps: g.wrong_steps ?? [], student_free_note: note?.note ?? '' }
+    return { ...g.result, wrong_steps: g.wrong_steps ?? [] }
   })
 
   /**
@@ -827,19 +826,6 @@ export default async function flowRoutes(app: FastifyInstance) {
       derivation: g.derivation,
       note: '完整推导仅本次展示，不改变首错步与主错因标签',
     }
-  })
-
-  /** 自由补充：仅本人可见、不入统计 */
-  app.patch('/api/gradings/:task_id/note', async (req) => {
-    const user = requireOwner(req)
-    const { task_id } = req.params as { task_id: string }
-    const g = repo.getGrading(task_id)
-    if (!g || g.owner_id !== user.user_id) throw err.notFound('批改结果')
-    const { note } = (req.body ?? {}) as { note?: string }
-    const text = String(note ?? '').slice(0, 500)
-    // 先追加小日志再返回：接口返回即耐久，整库快照后台合并（BUG-06）
-    repo.upsertNote(task_id, user.user_id, text)
-    return { ok: true, note: text, persisted: true, visibility: 'self_only', counted_in_stats: false }
   })
 
   /* --------------------- 选择题/填空题：直接答案 + 解析 --------------------- */

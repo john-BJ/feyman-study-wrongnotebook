@@ -89,13 +89,6 @@ export interface GradingRec {
   wrong_steps?: number[]
 }
 
-export interface NoteRec {
-  grade_task_id: string
-  owner_id: string
-  note: string
-  updated_at: string
-}
-
 export interface LocateRec {
   confirm_id: string
   owner_id: string
@@ -350,7 +343,7 @@ export interface AsrUtteranceRec {
 
 const tableKeys: Record<string, string[]> = {
   users: ['user_id'], images: ['image_id'], tasks: ['task_id'], recognitions: ['task_id'],
-  confirmations: ['confirm_id'], locates: ['confirm_id'], gradings: ['task_id'], notes: ['grade_task_id'],
+  confirmations: ['confirm_id'], locates: ['confirm_id'], gradings: ['task_id'],
   review_schedules: ['grade_task_id'], review_attempts: ['attempt_id'], feynman_sessions: ['session_id'],
   feynman_rounds: ['round_id'], review_states: ['owner_id', 'scope', 'target_id'], pdf_records: ['pdf_id'],
   batches: ['batch_id'], batch_candidates: ['cand_id'], copy_attempts: ['copy_id'], feynman_probes: ['probe_id'],
@@ -399,20 +392,8 @@ class Repo {
       if (this.data[table] === undefined) this.data[table] = []
       if (!Array.isArray(this.data[table])) throw new ApiError(503, 'STORAGE_CORRUPT', '数据表格式错误，拒绝覆盖')
     }
-    const journal = path.join(this.directory, 'notes.journal')
-    if (fs.existsSync(journal)) {
-      for (const line of fs.readFileSync(journal, 'utf8').split('\n').filter(Boolean)) {
-        try {
-          const e = JSON.parse(line)
-          if (e.t !== 'note') continue
-          const existing = this.getNote(e.grade_task_id)
-          if (existing && existing.updated_at > e.at) continue
-          const note = { grade_task_id: e.grade_task_id, owner_id: e.owner_id, note: e.note, updated_at: e.at }
-          if (existing) Object.assign(existing, note)
-          else this.data.notes.push(note)
-        } catch { /* 保留损坏日志原件 */ }
-      }
-    }
+    // V0.9.15：清理旧版遗留 notes 字段（该功能已移除，不再读取、不再保留）
+    if ('notes' in this.data) delete this.data.notes
   }
   private save() {
     if (this.staged) return
@@ -710,8 +691,6 @@ class Repo {
     return [...map.entries()].map(([overall, count]) => ({ overall, count }))
   }
 
-  getNote(id: string): NoteRec | undefined { return this.byId('notes', 'grade_task_id', id) }
-  upsertNote(id: string, owner: string, note: string) { this.put('notes', 'grade_task_id', { grade_task_id: id, owner_id: owner, note, updated_at: nowIso() }) }
   ensureSchedule(id: string, owner: string, question: string | null, dueAt?: string) {
     if (this.getSchedule(id)) return
     this.put('review_schedules', 'grade_task_id', { grade_task_id: id, owner_id: owner, question_id: question,

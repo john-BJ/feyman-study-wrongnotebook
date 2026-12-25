@@ -39,9 +39,6 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
   const [derivation, setDerivation] = useState<{ text: string; latex: string | null }[] | null>(null)
   const [unlocking, setUnlocking] = useState(false)
   const [derivationError, setDerivationError] = useState<string | null>(null)
-  const [note, setNote] = useState(grade.student_free_note ?? '')
-  const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
-  const [noteError, setNoteError] = useState<string | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [pdfNotice, setPdfNotice] = useState<string | null>(null)
   // 导出能力：有 PDF 渲染器 →「导出 PDF」（下载文件）；否则 →「导出 PDF（打印另存）」
@@ -157,19 +154,6 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
       setDerivationError(e instanceof Error ? e.message : '加载失败')
     } finally {
       setUnlocking(false)
-    }
-  }
-
-  async function saveNote() {
-    setSaving('saving')
-    setNoteError(null)
-    try {
-      await api.saveNote(grade.task_id, note)
-      setSaving('saved')
-      setTimeout(() => setSaving('idle'), 1800)
-    } catch (e) {
-      setSaving('failed')
-      setNoteError(e instanceof Error ? e.message : '保存失败，请重试')
     }
   }
 
@@ -456,25 +440,6 @@ export function GradeView({ flow, onFeynman, onRedo }: { flow: FlowApi; onFeynma
                 ))}
               </div>
             )}
-          </section>
-
-          <section className="panel">
-            <PanelHead title="自由补充" sub="仅本人可见 · 不参与统计" />
-            <textarea
-              className="field"
-              rows={3}
-              maxLength={500}
-              value={note}
-              placeholder="写点只有自己需要记住的：当时怎么想的、老师怎么说的…"
-              onChange={(e) => setNote(e.target.value)}
-            />
-            <div className="row" style={{ marginTop: 8 }}>
-              <button className="btn btn-sm" onClick={() => void saveNote()} disabled={saving === 'saving'}>
-                {saving === 'saving' ? '保存中…' : saving === 'saved' ? '已保存' : saving === 'failed' ? '保存失败，重试' : '保存补充'}
-              </button>
-              <span className="hint">不会进入任何统计口径，也不影响错因标签。</span>
-              {noteError && <span className="hint" style={{ color: 'var(--err)' }}>{noteError}</span>}
-            </div>
           </section>
 
           <section className="panel" style={{ background: 'var(--paper-2)' }}>

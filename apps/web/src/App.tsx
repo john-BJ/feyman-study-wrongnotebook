@@ -10,6 +10,7 @@ import { RecognizeView } from './pages/RecognizeView'
 import { BatchRecognizeView } from './pages/BatchRecognizeView'
 import { ConfirmView } from './pages/ConfirmView'
 import { GradeView } from './pages/GradeView'
+import { SolutionView } from './pages/SolutionView'
 import { BankView } from './pages/BankView'
 import { LedgerView } from './pages/LedgerView'
 import { LedgerDetailView } from './pages/LedgerDetailView'
@@ -163,7 +164,7 @@ export default function App() {
     navigate('/flow', { replace: true })
   }
 
-  const tab = route.name === 'ledger-detail' ? 'ledger' : route.name === 'grade' ? 'flow' : route.name
+  const tab = route.name === 'ledger-detail' || route.name === 'solution' ? 'ledger' : route.name === 'grade' ? 'flow' : route.name
 
   const stepIndex =
     state.phase === 'upload' || state.phase === 'ranging'
@@ -288,7 +289,7 @@ export default function App() {
         {route.name === 'ledger' && (
           <LedgerView
             onDetail={(id) => navigate(`/ledger/${id}`)}
-            onGrade={(id) => navigate(`/grade/${id}`)}
+            onSolution={(id) => navigate(`/solution/${id}`)}
             onFeynman={(id) => navigate(`/feynman/${id}`)}
             onRedo={(id) => {
               flow.startRedo(id)
@@ -302,7 +303,7 @@ export default function App() {
           <LedgerDetailView
             gradeTaskId={route.id}
             onBack={() => navigate('/ledger')}
-            onGrade={() => navigate(`/grade/${route.id}`)}
+            onSolution={() => navigate(`/solution/${route.id}`)}
             onFeynman={() => navigate(`/feynman/${route.id}`)}
             onRedo={() => {
               flow.startRedo(route.id)
@@ -322,7 +323,7 @@ export default function App() {
 
         {route.name === 'review' && (
           <ReviewView
-            onGrade={(id) => navigate(`/grade/${id}`)}
+            onSolution={(id) => navigate(`/solution/${id}`)}
             onRedo={(id) => {
               flow.startRedo(id)
               navigate('/flow')
@@ -333,6 +334,8 @@ export default function App() {
         {route.name === 'feynman' && (
           <FeynmanView gradeTaskId={route.id} onBack={() => navigate(`/ledger/${route.id}`)} />
         )}
+
+        {route.name === 'solution' && <SolutionView gradeTaskId={route.id} onBack={() => navigate('/ledger')} />}
 
         {route.name === 'grade' && (
           <GradePage

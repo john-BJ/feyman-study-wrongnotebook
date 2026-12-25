@@ -396,7 +396,6 @@ export interface GradeResult {
     step_judgement?: StepAuditItem[]
     warnings?: string[]
   }
-  student_free_note?: string
 }
 
 /** V0.9.9 复做引导上下文：进入复做模式先展示原题（不含标准解） */
