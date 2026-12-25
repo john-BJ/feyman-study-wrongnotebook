@@ -221,11 +221,24 @@ export async function gradeConfirmed(input: GradeInput): Promise<GradeResult> {
     const o = oracleByNode.get(node.node_id)
     return Boolean(o && isUnchanged(o.step))
   }
-  let judged = new Map<string, NodeJudgementV4>()
-  if (!nodes.every(oracleCovered)) {
-    const res = await judgeNodes(nodes, steps, { stem: input.stem, trace: input.trace })
-    judged = new Map(res.node_judgement.map((j) => [j.node_id, j]))
-  }
+  // V0.9.14：节点级判题（reason）与逐步审计（step_audit）只依赖同一份 nodes/steps/stem，彼此独立可并行；
+  // 各自写独立 trace 数组，全部完成后再按固定顺序并回 input.trace，保证 model_trace 顺序与输出稳定。
+  const judgeTrace: CallTrace[] = []
+  const auditTrace: CallTrace[] = []
+  const needJudge = !nodes.every(oracleCovered)
+  const judgeTask = needJudge
+    ? judgeNodes(nodes, steps, { stem: input.stem, trace: judgeTrace })
+    : Promise.resolve(null)
+  const auditTask = auditStudentSteps({ steps, nodes, stem: input.stem, trace: auditTrace })
+  const [judgeSettled, auditSettled] = await Promise.allSettled([judgeTask, auditTask])
+  input.trace.push(...judgeTrace, ...auditTrace)
+  if (judgeSettled.status === 'rejected') throw judgeSettled.reason
+  if (auditSettled.status === 'rejected') throw auditSettled.reason
+  const judgeRes = judgeSettled.value
+  const judged = new Map<string, NodeJudgementV4>(
+    judgeRes ? judgeRes.node_judgement.map((j) => [j.node_id, j]) : [],
+  )
+  const audit = auditSettled.value
   const scoreOfVerdict = (v: NodeJudgementV4['verdict']): number =>
     v === 'correct' ? 0.9 : v === 'partial' ? 0.55 : v === 'no_rubric' ? 0.45 : v === 'missing' ? 0 : 0.2
 
@@ -323,7 +336,7 @@ export async function gradeConfirmed(input: GradeInput): Promise<GradeResult> {
 
   // 需求②：先按「学生自己的每一步」判一遍（本步是否成立 / 能否由上一步推出），
   // 首错步以学生步骤序号为准；节点级判定只作为标准解视角的旁证。
-  const audit = await auditStudentSteps({ steps, nodes, stem: input.stem, trace: input.trace })
+  // V0.9.14：audit 已与 judgeNodes 并行启动并在上方等待完成，这里直接使用结果，不再串行调用。
   const auditFirst = audit.first_error_step
   const allCorrect = firstBad === -1 && auditFirst == null
   const allByOracle = judgements.every((j) => j.byOracle)

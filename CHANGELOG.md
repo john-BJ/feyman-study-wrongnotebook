@@ -2,6 +2,31 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.14] - 2026-12-25
+
+基线 `0.9.13`。针对「批改并生成标准答案（标答）」响应卡顿、耗时过长：排查确认两处串行/重复 AI 调用是主因 —— ① `gradeConfirmed` 先 `judgeNodes`（`reason` verify）再 `auditStudentSteps`（`step_audit` verify），两次独立 AI 请求串行等待；② 识别期 `startPrefetch` 已并行发起官方检索 + 模型解题，但定位阶段只等 `OFFICIAL_PREFETCH_WAIT_MS`（默认 1.5s），若模型解答仍在飞会再次发起一次完整 `solveWithAgent`，重复消耗一次解题 AI 请求并拉长等待。本版将独立任务并行/复用，保持结果与输出格式不变。
+
+### 批改：节点判题 ∥ 逐步审计（`apps/server/src/grade/service.ts`）
+
+- `gradeConfirmed` 改用 `Promise.allSettled([judgeTask, auditTask])` 并行发起两个独立 AI 调用：`judgeNodes`（role `reason`，按 pass_criteria 核验）与 `auditStudentSteps`（role `step_audit`，逐步判分）；两者只依赖同一份 `nodes / steps / stem`，无先后依赖。
+- 两路各写独立 `judgeTrace` / `auditTrace`，全部完成后再按固定顺序（judge → audit）`push` 回 `input.trace`：`meta.model_trace` 顺序与字段保持与原串行口径一致。失败隔离沿用原逻辑：`judgeNodes` / `auditStudentSteps` 内部各自捕获模型错误回退 `compare`，并行不改变降级路径。
+- 批改任务阶段：`routes/flow.ts` 在 `gradeConfirmed` 前写入 `ctx.setStage('并行执行节点判题与步骤审计', 35)`，前端轮询可见阶段推进。
+
+### 标答生成：复用识别期在飞模型解答（`apps/server/src/modules/answer-prefetch.ts`、`apps/server/src/locate/service.ts`、`apps/server/src/env.ts`）
+
+- `answer-prefetch.ts`：`Row` 保存 `modelTask` 完成信号；新增导出 `awaitModelPrefetch(taskId, stem, waitMs)`，等待识别期已启动的模型解答（不重复发 AI 请求）；题干缓存键不一致（人工修改题干）立即返回 null。
+- `locate/service.ts`：官方未命中后、发起新解题前，若存在预取且模型解答尚未返回，先 `awaitModelPrefetch(..., env.official.prefetchModelWaitMs)` 复用；官方命中优先路径不变（不等待模型解答，不拖慢官方结果）。若预取失败/超时/题干变更，仍按原路径 `searchEvidence → solveWithAgent` 自行解题。
+- `env.ts` / `.env.example` / `README`：新增 `PREFETCH_MODEL_WAIT_MS`（默认 `20000`）。
+- 评估后不采用的方案：`official` 抽取与模型解题在 locate 内 speculative 并发（识别期 `startPrefetch` 已并行；locate 内再并发会拖慢官方命中或浪费 token）；`solveWithAgent` 自检修订轮（依赖首轮结果，不能并行）；`ensureProbes`（依赖批改结果，且任务成功口径要求追问已落盘，保持批改后生成）；单批多节点/多步骤拆成多次请求（当前一次批量核验已覆盖，拆分会放大 token 与格式风险）。
+
+### 验证
+
+- 新增 `tests/unit/grade-parallel-v0914.test.ts`（4 条）：并行/耗时/输出一致；连续运行格式稳定；4 路并发 + judge/audit 单路 401 降级不阻断；`awaitModelPrefetch` 复用不重复解题与题干不匹配立即返回。
+- 新增 `scripts/qa-grade-parallel.ts`（`pnpm run test:grade:parallel`，20 项检查）：受控延迟（judge 900ms / audit 700ms）下串行基线 `1771ms` → 并行 `955ms`（**1.85×**，省 `816ms`）；多轮输出一致（954/922/987ms）；6 路并发 12 个模型请求同时在飞全部成功且结果一致；judge/audit 单路失败降级不阻断；标答旧行为 2 次解题/5.54s → 复用 1 次/3.16s（省 2.38s，少 1 次完整解题请求）。记录：`docs/verification/grade-parallel-20261225.md`、`docs/verification/grade-parallel-20261225.json`。
+- 真实模型冒烟（2026-12-25，硅基流动 `deepseek-ai/DeepSeek-V4.1-Flash`）：`gradeConfirmed` 两路并行成功，judge 3.88s / audit 3.23s 同时在飞，总耗时 3.9s（串行约 7.1s），`overall=correct`、节点与步骤判定均为 `verify` 档，`model_trace` 顺序 `reason → step_audit`。
+- 回归：`pnpm run typecheck`、`pnpm run test:unit` **178/178**、`pnpm run test:v098` **46/46**、`pnpm run test:api:gateway` **28/28**、`pnpm run build`（标题 `V0.9.14`）、`pnpm run check:secrets`、`pnpm run verify:rdfz` 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.14`；Git 标签 `V0.9.14`。
+
 ## [0.9.13] - 2026-12-25
 
 基线 `0.9.12`。针对 rdfz 站「等待时间长、页面长时间无变化」的反馈，梳理视觉识别请求链路：每条视觉请求本来就会发送 `VISION_SYSTEM` + `VISION_USER`，但缺少明确的自然语言任务指令，`stem_latex` 只要求写公式、步骤只要求按行转写；本版在发送图片时自动附带明确的优化提示词，并补齐题干 LaTeX 与手写步骤分步整理约束。

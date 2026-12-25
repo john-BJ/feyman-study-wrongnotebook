@@ -2,11 +2,19 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.13-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.14-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.13**（发送图片时自动附带明确识图提示词：题目转 LaTeX、手写步骤整理为分步格式；真实手写图识别稳定在 12–19 秒）
+**当前版本：V0.9.14**（批改与标答生成并行优化：节点级判题 ∥ 逐步审计并行请求、标答复用识别期在飞模型解答，减少等待与重复 AI 调用）
+
+## V0.9.14 更新说明（2026-12-25）
+
+- **批改并行化**：`apps/server/src/grade/service.ts` 的 `gradeConfirmed` 将两个原本串行的 AI 调用——节点级判题 `judgeNodes`（`reason` verify）与逐步审计 `auditStudentSteps`（`step_audit` verify）——改为 `Promise.allSettled` 并行发起；两者只依赖同一份 `nodes/steps/stem`，无先后依赖。各自独立 trace 数组，完成后按固定顺序（judge → audit）并回 `input.trace`，保证 `model_trace` 顺序与输出格式稳定；任一模型失败仍按原有 compare 降级路径兜底，不阻断批改。
+- **标答复用（去重）**：`apps/server/src/modules/answer-prefetch.ts` 新增 `awaitModelPrefetch`；`apps/server/src/locate/service.ts` 在官方未命中时，若识别期 `startPrefetch` 已发起的模型解答仍在飞行，则等待并复用同一次 AI 请求结果，不再重复发起完整解题调用（官方命中优先路径不变；题干被人工修正时不等待旧预取，立即按新题干解题）。新增配置 `PREFETCH_MODEL_WAIT_MS`（默认 `20000`）。
+- **等待反馈**：`apps/server/src/routes/flow.ts` 批改任务阶段新增「并行执行节点判题与步骤审计」（进度 35%），模型等待期间前端轮询可见阶段推进。
+- **验证**：新增 `tests/unit/grade-parallel-v0914.test.ts`（4 条：并行/耗时/输出一致、连续运行格式稳定、4 路并发 + 单路失败降级、预取复用不重复解题）与 `scripts/qa-grade-parallel.ts`（`pnpm run test:grade:parallel`，20 项检查）；受控延迟对照：串行 1771ms → 并行 955ms（1.85×）、标答重复解题 2 次/5.54s → 复用 1 次/3.16s；6 路并发 12 个请求同时在飞全部一致成功；真实模型（DeepSeek-V4.1-Flash）并行冒烟 3.9s 成功（两路 3.88s/3.23s 并发）。记录见 `docs/verification/grade-parallel-20261225.md` 与同名 JSON。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.14`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.14]`。
 
 ## V0.9.13 更新说明（2026-12-25）
 
@@ -508,6 +516,7 @@ pnpm run verify:rdfz
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `8788` | 独立模型 API 入口监听地址 |
 | `API_KEY_PEPPER` | 空 | API Key 哈希 pepper；留空用 `AUTH_SECRET` 兜底 |
 | `GATEWAY_HEALTH_CACHE_MS` | `60000` | 直连通道探活结果缓存时长 |
+| `PREFETCH_MODEL_WAIT_MS` | `20000` | 定位/批改阶段等待识别期在飞的模型解答的最长毫秒数（复用同一请求，避免重复解题；超时才自行解题） |
 | `GATEWAY_MAX_RETRIES` | `1` | 网关单目标失败后的重试次数 |
 | `GATEWAY_BREAKER_THRESHOLD` / `GATEWAY_BREAKER_COOLDOWN_MS` | `5` / `30000` | 连续失败熔断阈值与冷却时长 |
 

@@ -254,6 +254,8 @@ export const env = {
     maxChars: Number(envStr('OFFICIAL_MAX_CHARS', '7000')) || 7000,
     cacheTtlSec: Number(envStr('OFFICIAL_CACHE_TTL_SEC', '21600')) || 21600,
     prefetchWaitMs: Number(envStr('OFFICIAL_PREFETCH_WAIT_MS', '1500')) || 1500,
+    /** V0.9.14：定位阶段等待识别期在飞的模型解答上限，避免重复发起一次解题 AI 请求 */
+    prefetchModelWaitMs: Number(envStr('PREFETCH_MODEL_WAIT_MS', '20000')) || 20000,
     userAgent: envStr(
       'OFFICIAL_UA',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',

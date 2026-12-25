@@ -1,0 +1,242 @@
+{
+  "generated_at": "2026-12-25T08:01:51.475Z",
+  "code_version": "0.9.14",
+  "env": {
+    "provider": "local fake upstream",
+    "judge_ms": 900,
+    "audit_ms": 700,
+    "solve_ms": 700,
+    "gateway_max_retries": 0,
+    "step_audit_ai": true
+  },
+  "grade": {
+    "sequential_baseline_ms": 1771,
+    "parallel_ms": 955,
+    "speedup": 1.85,
+    "saved_ms": 816,
+    "sequential_stats": {
+      "max_inflight": 1,
+      "overlap_judge_audit": 0,
+      "judge_calls": 1,
+      "audit_calls": 1
+    },
+    "parallel_stats": {
+      "max_inflight": 2,
+      "overlap_judge_audit": 1,
+      "judge_calls": 1,
+      "audit_calls": 1
+    },
+    "result": {
+      "overall": "partial",
+      "first_error_step": 2,
+      "primary_label": "计算失误",
+      "node_judgement": [
+        {
+          "node_id": "n1",
+          "verdict": "correct",
+          "evidence": "满足判据：求 x 的值（verify 档）"
+        },
+        {
+          "node_id": "n2",
+          "verdict": "correct",
+          "evidence": "满足判据：求 y 的值（verify 档）"
+        }
+      ],
+      "step_judgement": [
+        {
+          "step": 1,
+          "verdict": "correct",
+          "reason": "本步数学上成立",
+          "label": null,
+          "node_id": null,
+          "mode": "verify"
+        },
+        {
+          "step": 2,
+          "verdict": "wrong",
+          "reason": "第二步代入计算错误（不能由上一步推出）",
+          "label": "计算失误",
+          "node_id": null,
+          "mode": "verify"
+        }
+      ],
+      "model_trace_roles": [
+        "reason",
+        "step_audit"
+      ],
+      "answer_latex": "x=2, y=3",
+      "method": "测试方法",
+      "total_steps": 2
+    }
+  },
+  "stability_runs": [
+    {
+      "run": 1,
+      "ms": 954,
+      "maxInflight": 2,
+      "overlap": 1
+    },
+    {
+      "run": 2,
+      "ms": 922,
+      "maxInflight": 2,
+      "overlap": 1
+    },
+    {
+      "run": 3,
+      "ms": 987,
+      "maxInflight": 2,
+      "overlap": 1
+    }
+  ],
+  "concurrency": {
+    "tasks": 6,
+    "total_ms": 1121,
+    "stats": {
+      "max_inflight": 12,
+      "judge_calls": 6,
+      "audit_calls": 6,
+      "total_calls": 12
+    },
+    "all_results_identical": true
+  },
+  "failure_isolation": {
+    "audit_fail": {
+      "ok": true,
+      "audit_modes": [
+        "compare",
+        "compare"
+      ],
+      "overall": "correct"
+    },
+    "judge_fail": {
+      "ok": true,
+      "judge_evidence_prefix": "模型核验失败，回退到文本比对（低置信），相似度 ",
+      "audit_modes": [
+        "verify",
+        "verify"
+      ],
+      "overall": "partial",
+      "first_error_step": 2
+    }
+  },
+  "prefetch_reuse": {
+    "solve_ms": 2200,
+    "prefetch_wait_ms": 1500,
+    "old_behavior": {
+      "ms": 5535,
+      "solve_calls": 2,
+      "source_type": "model_solution"
+    },
+    "optimized": {
+      "ms": 3155,
+      "solve_calls": 1,
+      "source_type": "model_solution",
+      "answer": "x=2, y=3"
+    },
+    "saved_ms": 2380,
+    "mismatch_wait_ms": 1
+  },
+  "checks": [
+    {
+      "name": "串行基线只发生 1 个在飞请求（对照）",
+      "ok": true,
+      "note": "{\"total\":2,\"judge\":1,\"audit\":1,\"solve\":0,\"official\":0,\"probe\":0,\"other\":0,\"inflight\":0,\"maxInflight\":1,\"overlapJudgeAudit\":0}"
+    },
+    {
+      "name": "并行批改 judge 与 audit 同时在飞（overlap ≥ 1）",
+      "ok": true,
+      "note": "{\"total\":2,\"judge\":1,\"audit\":1,\"solve\":0,\"official\":0,\"probe\":0,\"other\":0,\"inflight\":0,\"maxInflight\":2,\"overlapJudgeAudit\":1}"
+    },
+    {
+      "name": "并行批改只各调用一次 judge/audit 模型",
+      "ok": true,
+      "note": "{\"total\":2,\"judge\":1,\"audit\":1,\"solve\":0,\"official\":0,\"probe\":0,\"other\":0,\"inflight\":0,\"maxInflight\":2,\"overlapJudgeAudit\":1}"
+    },
+    {
+      "name": "并行耗时显著低于串行（955ms vs 1771ms）",
+      "ok": true,
+      "note": "955 / 1771"
+    },
+    {
+      "name": "批改结论与串行口径一致：partial + 首错步 2 + 计算失误",
+      "ok": true,
+      "note": "{\"overall\":\"partial\",\"el\":{\"first_error_step\":2,\"step_text\":\"求 y 的值，所以 y=4\",\"step_latex\":null,\"expected_action\":\"求 y 的值\",\"expected_formula\":\"\",\"student_action\":\"求 y 的值，所以 y=4\",\"primary_label\":\"计算失误\",\"confidence\":0.72,\"basis\":\"按学生步骤判定：第 2 步第二步代入计算错误（不能由上一步推出）（verify 档）\",\"followup_seeds\":[\"「求 y 的值」这一步为什么必须做？不做会怎样？\",\"你这一步与标准写法的差别在哪？\"]}}"
+    },
+    {
+      "name": "节点级判定输出完整（2 个节点均 correct/verify）",
+      "ok": true,
+      "note": "[{\"node_id\":\"n1\",\"verdict\":\"correct\",\"evidence\":\"满足判据：求 x 的值（verify 档）\"},{\"node_id\":\"n2\",\"verdict\":\"correct\",\"evidence\":\"满足判据：求 y 的值（verify 档）\"}]"
+    },
+    {
+      "name": "逐步审计输出完整（步骤级 2 条，mode=verify）",
+      "ok": true,
+      "note": "[{\"step\":1,\"verdict\":\"correct\",\"reason\":\"本步数学上成立\",\"label\":null,\"node_id\":null,\"mode\":\"verify\"},{\"step\":2,\"verdict\":\"wrong\",\"reason\":\"第二步代入计算错误（不能由上一步推出）\",\"label\":\"计算失误\",\"node_id\":null,\"mode\":\"verify\"}]"
+    },
+    {
+      "name": "model_trace 顺序稳定（judge → audit）",
+      "ok": true,
+      "note": "[{\"role\":\"reason\",\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash\",\"ms\":941},{\"role\":\"step_audit\",\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash\",\"ms\":725}]"
+    },
+    {
+      "name": "标准答案/方法/骨架完整保留",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "并行结果与串行参考逐项一致",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "连续 3 次运行批改结果完全一致（输出格式稳定）",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "6 路并发批改全部成功且结果逐字段一致",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "并发稳定性：12 个模型请求同时在飞（6×2），无串扰/无失败",
+      "ok": true,
+      "note": "{\"total\":12,\"judge\":6,\"audit\":6,\"solve\":0,\"official\":0,\"probe\":0,\"other\":0,\"inflight\":0,\"maxInflight\":12,\"overlapJudgeAudit\":11}"
+    },
+    {
+      "name": "audit 模型失败：批改不中断，逐步审计降级 compare",
+      "ok": true,
+      "note": "{\"audit\":[{\"step\":1,\"verdict\":\"partial\",\"reason\":\"模型核验失败，本步无对应标准解节点，暂不判错\",\"label\":null,\"node_id\":null,\"mode\":\"compare\"},{\"step\":2,\"verdict\":\"partial\",\"reason\":\"模型核验失败，本步无对应标准解节点，暂不判错\",\"label\":null,\"node_id\":null,\"mode\":\"compare\"}],\"judge\":[{\"node_id\":\"n1\",\"verdict\":\"correct\",\"evidence\":\"满足判据：求 x 的值（verify 档）\"},{\"node_id\":\"n2\",\"verdict\":\"correct\",\"evidence\":\"满足判据：求 y 的值（verify 档）\"}]}"
+    },
+    {
+      "name": "judge 模型失败：批改不中断，节点判定降级 compare 且逐步审计仍生效",
+      "ok": true,
+      "note": "{\"judge\":[{\"node_id\":\"n1\",\"verdict\":\"wrong\",\"evidence\":\"模型核验失败，回退到文本比对（低置信），相似度 0%（compare 档）\"},{\"node_id\":\"n2\",\"verdict\":\"wrong\",\"evidence\":\"模型核验失败，回退到文本比对（低置信），相似度 0%（compare 档）\"}],\"audit\":[{\"step\":1,\"verdict\":\"correct\",\"reason\":\"本步数学上成立\",\"label\":null,\"node_id\":null,\"mode\":\"verify\"},{\"step\":2,\"verdict\":\"wrong\",\"reason\":\"第二步代入计算错误（不能由上一步推出）\",\"label\":\"计算失误\",\"node_id\":null,\"mode\":\"verify\"}]}"
+    },
+    {
+      "name": "对照（旧行为）会重复发起解题 AI 请求（prefetch + locate 共 2 次）",
+      "ok": true,
+      "note": "{\"stats\":{\"total\":2,\"judge\":0,\"audit\":0,\"solve\":2,\"official\":0,\"probe\":0,\"other\":0,\"inflight\":0,\"maxInflight\":1,\"overlapJudgeAudit\":0},\"source\":\"model_solution\"}"
+    },
+    {
+      "name": "标答生成复用识别期在飞模型解答：全程只发起 1 次解题 AI 请求",
+      "ok": true,
+      "note": "{\"total\":1,\"judge\":0,\"audit\":0,\"solve\":1,\"official\":0,\"probe\":0,\"other\":0,\"inflight\":0,\"maxInflight\":1,\"overlapJudgeAudit\":0}"
+    },
+    {
+      "name": "标答结果正确（model_solution，答案 x=2, y=3，节点 2 个）",
+      "ok": true,
+      "note": "{\"source\":\"model_solution\",\"std\":{\"method\":\"测试方法\",\"nodes\":[{\"node_id\":\"n1\",\"goal\":\"求 x 的值\",\"formula\":\"x=2\",\"depends_on\":[],\"common_errors\":[\"计算失误\"],\"pass_criteria\":\"写出 x=2 并说明理由\",\"stage\":\"求解\",\"summary\":\"求出 x 的值\"},{\"node_id\":\"n2\",\"goal\":\"求 y 的值\",\"formula\":\"y=3\",\"depends_on\":[\"n1\"],\"common_errors\":[\"计算失误\"],\"pass_criteria\":\"写出 y=3\",\"stage\":\"求解\",\"summary\":\"求出 y 的值\"}],\"answer\":\"x=2, y=3\"}}"
+    },
+    {
+      "name": "标答等待被预取复用压缩（3155ms vs 旧行为 5535ms）",
+      "ok": true,
+      "note": "3155 / 5535ms"
+    },
+    {
+      "name": "题干被修改时不等待旧预取（立即返回 null）",
+      "ok": true,
+      "note": "1ms"
+    }
+  ]
+}

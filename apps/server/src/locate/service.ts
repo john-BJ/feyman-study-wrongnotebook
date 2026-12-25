@@ -13,7 +13,7 @@ import { nowIso } from '../lib/util'
 import { searchEvidence, type SearchOutcome } from '../modules/websearch'
 import { solveWithAgent } from '../modules/agent'
 import { lookupOfficialSolution } from '../modules/official'
-import { awaitOfficial, hasPrefetch, prefetchedModel, prefetchedOfficial } from '../modules/answer-prefetch'
+import { awaitModelPrefetch, awaitOfficial, hasPrefetch, prefetchedModel, prefetchedOfficial } from '../modules/answer-prefetch'
 import type { LocateResult, Question, RecognizeResult } from '../types'
 
 type DualMeta = LocateResult['meta']['dual_retrieval']
@@ -216,10 +216,16 @@ export async function locateQuestion(
   }
 
   /* --------------------- 5) 未命中：联网取证 + 独立解题 --------------------- */
-  const web: SearchOutcome = preModel
+  // V0.9.14：官方未命中时，若识别期已经发起「模型独立解答」且仍在飞行，先等它完成并复用，
+  // 不再重复发一次完整的解题 AI 请求（这是“生成标答”阶段耗时翻倍的主因之一）。
+  let solvedByPrefetch = preModel
+  if (!solvedByPrefetch && opts.taskId && hasPrefetch(opts.taskId) && !forcedMiss && stemText) {
+    solvedByPrefetch = await awaitModelPrefetch(opts.taskId, stemText, env.official.prefetchModelWaitMs)
+  }
+  const web: SearchOutcome = solvedByPrefetch
     ? { enabled: false, provider: 'prefetch', results: [], evidence: '' }
     : await searchEvidence(stemText, trace)
-  const solved = preModel ?? (await solveWithAgent({ stemText, evidence: web.evidence, trace, sampleId }))
+  const solved = solvedByPrefetch ?? (await solveWithAgent({ stemText, evidence: web.evidence, trace, sampleId }))
 
   const notices: string[] = []
   if (dualNotice) notices.push(dualNotice)

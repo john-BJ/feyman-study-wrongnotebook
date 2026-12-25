@@ -679,6 +679,7 @@ export default async function flowRoutes(app: FastifyInstance) {
       const rec = repo.getRecognition(sol.task_id)
       const sub = sol.sub_id ? (rec?.questions ?? []).find((q) => q.sub_id === sol.sub_id) : null
       ctx.setStage('读取确认结果', 25)
+      ctx.setStage('并行执行节点判题与步骤审计', 35)
       const result: GradeResult = await gradeConfirmed({
         confirmed: sol,
         grade_task_id: ctx.task_id,

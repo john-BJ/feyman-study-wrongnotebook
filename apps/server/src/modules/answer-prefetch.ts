@@ -25,6 +25,8 @@ interface Row {
   model: AgentSolution | null
   /** 官方那一路的完成信号：定位阶段直接等它，避免同一题面查两遍 */
   officialTask: Promise<void>
+  /** 模型独立解答那一路的完成信号：定位阶段等在飞的解题结果，避免重复发起 AI 请求 */
+  modelTask: Promise<void>
   done: Promise<void>
 }
 
@@ -54,6 +56,7 @@ export function startPrefetch(taskId: string, stem: string, trace: CallTrace[] =
     officialHit: trimmed ? readOfficialCache(trimmed) : null,
     model: null,
     officialTask: Promise.resolve(),
+    modelTask: Promise.resolve(),
     done: Promise.resolve(),
   }
   if (!trimmed) {
@@ -109,6 +112,7 @@ export function startPrefetch(taskId: string, stem: string, trace: CallTrace[] =
   })()
 
   row.officialTask = officialTask
+  row.modelTask = modelTask
   row.done = (async () => {
     await Promise.allSettled([officialTask, modelTask])
     row.snapshot.status = row.snapshot.official?.state === 'failed' && !row.officialHit ? 'failed' : 'done'
@@ -170,4 +174,29 @@ export function prefetchedModel(taskId: string, stem: string): AgentSolution | n
   const row = rows.get(taskId)
   if (row && officialCacheKey(row.stem) === officialCacheKey(stem)) return row.model
   return modelCache.get(officialCacheKey(stem))?.solution ?? null
+}
+
+/**
+ * 等识别期已启动的「模型独立解答」那一路（V0.9.14）：
+ * 定位/批改阶段如果模型解答仍在飞行，直接复用同一次 AI 请求的结果，避免重复发起一次完整解题调用；
+ * 题干已被人工修正（缓存键不一致）则不等，立刻返回 null 由调用方按新题干自行解题；
+ * 超时返回 null，由调用方继续走兜底解题。
+ */
+export async function awaitModelPrefetch(taskId: string, stem: string, waitMs: number): Promise<AgentSolution | null> {
+  const row = rows.get(taskId)
+  const key = officialCacheKey(stem)
+  if (!row || officialCacheKey(row.stem) !== key) {
+    return modelCache.get(key)?.solution ?? null
+  }
+  const ready = row.model ?? modelCache.get(key)?.solution ?? null
+  if (ready) return ready
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([
+    row.modelTask,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, waitMs))
+    }),
+  ])
+  if (timer) clearTimeout(timer)
+  return row.model ?? modelCache.get(key)?.solution ?? null
 }
