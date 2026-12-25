@@ -15,7 +15,6 @@ const CASE_NAME = process.env.MODE_CASE ?? ''
 function blankKeys(): Record<string, string> {
   return {
     SILICONFLOW_KEY_ASR: '',
-    SILICONFLOW_KEY_OCR: '',
     SILICONFLOW_KEY_DEEPSEEK: '',
     ZHIPU_KEY_GLM: '',
   }
@@ -147,9 +146,9 @@ async function runChild() {
     process.env.ZHIPU_BASE_URL = `http://127.0.0.1:${port}/api/paas/v4`
     const { env } = await import('../apps/server/src/env')
     const { providerFor, modelForRole, completeForRole, targetsForRole } = await import('../apps/server/src/model-providers')
-    check('env.modelMode=direct 且 ocr 主目标为 PaddleOCR-VL-1.5', env.modelMode === 'direct' && providerFor('ocr')?.model === 'PaddlePaddle/PaddleOCR-VL-1.5', JSON.stringify(providerFor('ocr')))
+    check('env.modelMode=direct 且 ocr 主目标为白名单 DeepSeek-V4.1-Flash（不再走 PaddleOCR-VL）', env.modelMode === 'direct' && providerFor('ocr')?.provider === 'siliconflow' && providerFor('ocr')?.model === 'deepseek-ai/DeepSeek-V4.1-Flash', JSON.stringify(providerFor('ocr')))
     check('vision 主目标为 glm-5.3-flash', modelForRole('vision') === 'glm-5.3-flash', modelForRole('vision'))
-    check('ocr 目标链含主目标与兜底', targetsForRole('ocr').length >= 2 && targetsForRole('ocr')[0].model === 'PaddlePaddle/PaddleOCR-VL-1.5', targetsForRole('ocr').map((t) => t.model).join(','))
+    check('ocr 目标链含主目标与智谱兜底', targetsForRole('ocr').length >= 2 && targetsForRole('ocr')[0].model === 'deepseek-ai/DeepSeek-V4.1-Flash' && targetsForRole('ocr').every((t) => t.provider !== 'siliconflow' || t.model === 'deepseek-ai/DeepSeek-V4.1-Flash'), targetsForRole('ocr').map((t) => t.model).join(','))
     const text = await completeForRole('reason', [{ role: 'user', content: 'hi' }], 20, 5000, { allowPlatformFallback: false })
     check('无宿主上下文时直连调用成功且携带服务端密钥', text === 'direct-ok' && seenAuth === 'Bearer qa-fake-mode-chat', `${text} / ${seenAuth}`)
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -218,7 +217,6 @@ async function runParent() {
       env: {
         AUTH_MODE: 'local+platform', MODEL_MODE: 'direct',
         SILICONFLOW_KEY_DEEPSEEK: 'qa-fake-mode-chat',
-        SILICONFLOW_KEY_OCR: 'qa-fake-mode-ocr',
         SILICONFLOW_KEY_ASR: 'qa-fake-mode-asr',
         ZHIPU_KEY_GLM: 'qa-fake-mode-glm',
       },

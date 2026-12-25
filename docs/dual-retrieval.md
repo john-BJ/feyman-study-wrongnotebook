@@ -7,7 +7,7 @@
 
 - **F 路（题库指纹召回）**：题库 + 公共题池的文本相似度 `similarity(stem, stem_plain)`，TopK ≥ 5。
   - `F_PASS = F_top1 ≥ LOCATE_HIGH_SCORE(默认 0.85)` 或 `F_top1 ≥ 0.62 且 (F_top1 − F_top2) ≥ LOCATE_MARGIN(默认 0.08)`。
-- **V 路（向量召回）**：OpenAI 兼容 `/embeddings`（默认硅基流动 `BAAI/bge-m3`），索引内所有题库 + 公共题池题干向量做余弦 TopK（`VECTOR_TOP_K`）。
+- **V 路（向量召回）**：OpenAI 兼容 `/embeddings`。合规限制：硅基流动官方 API 仅允许 ASR 与 DeepSeek-V4.1-Flash，**禁止经硅基流动调用 `BAAI/bge-m3` 等向量模型**；默认 `EMBEDDING_PROVIDER=none`，仅当 `EMBEDDING_BASE_URL` 指向非硅基流动的自定义兼容服务时才启用，硅基流动官方端点会被代码硬拦截并降级为单路（`vector_state=disabled`）。索引内所有题库 + 公共题池题干向量做余弦 TopK（`VECTOR_TOP_K`）。
   - `V_PASS = V_top1 ≥ VECTOR_HIT_THRESHOLD(默认 0.80)` 且 `(V_top1 − V_second) ≥ VECTOR_MARGIN(默认 0.03)`；只有一个候选时边际记 1。
 - **短路顺序**：强制未命中样本 → 用户题池 `stem_hash` 精确（`decision:'exact'`，不调用嵌入）→ 题库 `stem_hash` 精确（`exact`，不调用嵌入）→ 非精确双路判定。
 
@@ -27,8 +27,8 @@
 | --- | --- | --- |
 | `DUAL_HOSTED_ENABLED` | `0` | V0.9.11：托管/平台模式下显式开启向量路（`1` 才生效；仍需 `EMBEDDING_KEY` 且容器可出网） |
 | `DUAL_RETRIEVAL` | `auto` | `auto` 按可用条件启用；`off` 强制旧单路、不调用嵌入 |
-| `EMBEDDING_PROVIDER` | `siliconflow` | 仅实现 `siliconflow`；`none` 等同关闭 |
-| `EMBEDDING_BASE_URL` | 继承 `SILICONFLOW_BASE_URL` | 请求 `<base>/embeddings` |
+| `EMBEDDING_PROVIDER` | `none` | 默认关闭；仅自定义非硅基流动嵌入服务时设为 `siliconflow`（硅基流动官方端点硬拦截） |
+| `EMBEDDING_BASE_URL` | 继承 `SILICONFLOW_BASE_URL` | 仅自定义非硅基流动兼容端点；请求 `<base>/embeddings` |
 | `EMBEDDING_KEY` | 空 | 空则回退 `SILICONFLOW_KEY_DEEPSEEK`（只在服务端） |
 | `MODEL_EMBEDDING` | `BAAI/bge-m3` | 换模型 → 索引 `model` 不匹配自动重建 |
 | `EMBEDDING_TIMEOUT_SEC` | `15` | 单次超时（1–120） |
@@ -38,7 +38,7 @@
 | `VECTOR_MARGIN` | `0.03` | Top1 与 Top2 最小差 |
 | `DUAL_INDEX_FILE` | 空 → `DATA_DIR/index/dual-retrieval.json` | 派生缓存，不进导出 |
 
-启用条件：`DUAL_RETRIEVAL=auto` + `EMBEDDING_PROVIDER=siliconflow` + `effectiveMode==='live'` + 嵌入密钥存在 + 索引可用。`PROVIDER_MODE=mock` 下向量路默认关闭（`degraded_single`）。嵌入调用**不加入** `Role/ALL_ROLES`，不参与 `healthCheck()` 的 `live_ready`。rdfz 托管环境（`RDFZ_APPLICATION_TOKEN` / `modelMode=platform`）默认 `hostedDisabled=true`，`vector_state='disabled'`，不发任何出网嵌入请求。
+启用条件：`DUAL_RETRIEVAL=auto` + `EMBEDDING_PROVIDER=siliconflow` + 嵌入端点不是硅基流动官方地址 + `effectiveMode==='live'` + 嵌入密钥存在 + 索引可用。`PROVIDER_MODE=mock` 下向量路默认关闭（`degraded_single`）。嵌入调用**不加入** `Role/ALL_ROLES`，不参与 `healthCheck()` 的 `live_ready`。rdfz 托管环境（`RDFZ_APPLICATION_TOKEN` / `modelMode=platform`）默认 `hostedDisabled=true`，`vector_state='disabled'`，不发任何出网嵌入请求。
 
 ## 3. 索引与对账
 

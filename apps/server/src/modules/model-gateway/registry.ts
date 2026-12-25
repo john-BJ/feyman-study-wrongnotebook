@@ -1,17 +1,23 @@
 import { env } from '../../env'
 import type { AliasDef, ChatRole, ModelRole, ProviderTarget, PublicModelInfo } from './types'
+import { isSiliconFlowAllowedModel, isSiliconFlowEndpoint, pickSiliconFlowModel } from './policy'
 
 /**
  * 别名 → 角色 → 目标链。
  * 所有目标都在调用时从 env 读取（方便测试/热改配置），env.modelMode=platform 时一律为空。
+ * 合规：硅基流动目标仅允许 ASR 与 DeepSeek-V4.1-Flash；GLM 仅允许智谱官方目标。
  */
 function targetSiliconFlow(key: string, model: string): ProviderTarget | null {
   if (env.modelMode === 'platform' || !key || !model) return null
+  // 白名单硬过滤：即使 env 被误配成 GLM / PaddleOCR-VL，也不会发往硅基流动
+  if (!isSiliconFlowAllowedModel(model)) return null
   return { provider: 'siliconflow', providerLabel: '硅基流动', baseUrl: env.siliconflow.baseUrl, key, model }
 }
 
 function targetZhipu(key: string, model: string): ProviderTarget | null {
   if (env.modelMode === 'platform' || !key || !model) return null
+  // 智谱官方目标不得指向硅基流动端点（GLM 仅可通过智谱官方平台 API 调用）
+  if (isSiliconFlowEndpoint(env.zhipu.baseUrl)) return null
   return { provider: 'zhipu', providerLabel: '智谱', baseUrl: env.zhipu.baseUrl, key, model }
 }
 
@@ -32,13 +38,10 @@ function deepseekTargets(model: string): (ProviderTarget | null)[] {
 export function targetsForRole(role: ModelRole): ProviderTarget[] {
   switch (role) {
     case 'ocr':
-      return compact([
-        targetSiliconFlow(env.siliconflow.keyOcr, env.siliconflow.modelOcr),
-        targetSiliconFlow(env.siliconflow.keyDeepseek, env.siliconflow.modelOcrFallback),
-        targetZhipu(env.zhipu.keyGlm, env.zhipu.modelGlm),
-      ])
     case 'ocr_fallback':
-      return compact(deepseekTargets(env.siliconflow.modelOcrFallback))
+      // rdfz 专属 /v1/ocr 外部 API：网页识别不用 OCR 模型；外部 API 只走白名单
+      // DeepSeek-V4.1-Flash（硅基流动）→ GLM-5.3-Flash（智谱官方）兜底，不再调用 PaddleOCR-VL
+      return compact(deepseekTargets(env.siliconflow.modelDeepseek))
     case 'vision':
       if (env.visionProvider === 'zhipu') {
         return compact([
@@ -59,7 +62,7 @@ export function targetsForRole(role: ModelRole): ProviderTarget[] {
     case 'tagging':
       return compact(deepseekTargets(env.siliconflow.modelDeepseek))
     case 'similar_online':
-      return compact(deepseekTargets(env.similar.online.model || env.siliconflow.modelDeepseek))
+      return compact(deepseekTargets(pickSiliconFlowModel(env.similar.online.model, env.siliconflow.modelDeepseek)))
     case 'feynman':
       return compact(deepseekTargets(env.siliconflow.modelFeynman))
     case 'asr':
@@ -86,7 +89,7 @@ export function asrConfigured(): boolean {
 const DEFAULT_ALIASES: AliasDef[] = [
   { alias: 'cuoti-chat', role: 'reason', capabilities: ['chat'], description: '解题/对话（DeepSeek-V4.1-Flash）' },
   { alias: 'cuoti-vision', role: 'vision', capabilities: ['chat', 'vision'], description: '看图对话/手写识别（GLM-5.3-Flash）' },
-  { alias: 'cuoti-ocr', role: 'ocr', capabilities: ['ocr'], description: '印刷体识别（PaddleOCR-VL 1.5）' },
+  { alias: 'cuoti-ocr', role: 'ocr', capabilities: ['ocr'], description: '印刷体识别（DeepSeek-V4.1-Flash，兜底 GLM-5.3-Flash）' },
   { alias: 'cuoti-asr', role: 'asr', capabilities: ['asr'], description: '语音转写（XingChenASR V3.2 Ultra）' },
 ]
 

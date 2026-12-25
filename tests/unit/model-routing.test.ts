@@ -53,11 +53,10 @@ test('直连模式：文本/推理类角色（含主库新增 6 角色）统一�
   }
 })
 
-test('直连模式：照片识别角色包含智谱 GLM 视觉通道（手写识别默认 GLM）', () => {
-  const before = { keyDeepseek: env.siliconflow.keyDeepseek, keyGlm: env.zhipu.keyGlm, keyOcr: env.siliconflow.keyOcr }
+test('直连模式：照片识别角色包含智谱 GLM 视觉通道（手写识别默认 GLM）；/v1/ocr 走白名单 DeepSeek→GLM', () => {
+  const before = { keyDeepseek: env.siliconflow.keyDeepseek, keyGlm: env.zhipu.keyGlm }
   env.siliconflow.keyDeepseek = 'test-deepseek-key'
   env.zhipu.keyGlm = 'test-glm-key'
-  env.siliconflow.keyOcr = ''
   try {
     const vision = targetsForRole('vision')
     assert.ok(vision.length > 0)
@@ -65,12 +64,14 @@ test('直连模式：照片识别角色包含智谱 GLM 视觉通道（手写识
     assert.ok(zp, 'vision 目标链应包含智谱')
     assert.equal(zp!.model, env.zhipu.modelGlm)
     const ocr = targetsForRole('ocr')
+    assert.equal(ocr[0].provider, 'siliconflow')
+    assert.equal(ocr[0].model, 'deepseek-ai/DeepSeek-V4.1-Flash')
     assert.ok(ocr.some((t) => t.provider === 'zhipu' && t.model === env.zhipu.modelGlm), 'ocr 兜底应包含智谱')
+    assert.ok(!ocr.some((t) => /PaddleOCR/i.test(t.model)), '不再通过硅基流动调用 PaddleOCR-VL')
     assert.ok(!targetsForRole('reason')[0].model.toLowerCase().includes('qwen'))
   } finally {
     env.siliconflow.keyDeepseek = before.keyDeepseek
     env.zhipu.keyGlm = before.keyGlm
-    env.siliconflow.keyOcr = before.keyOcr
   }
 })
 

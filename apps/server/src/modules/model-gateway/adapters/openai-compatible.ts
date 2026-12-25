@@ -1,5 +1,6 @@
 import { ApiError } from '../../../lib/errors'
 import { env } from '../../../env'
+import { assertProviderModelAllowed } from '../policy'
 import type { ChatResult, ChatRole, ModelMessage, ProviderTarget, StreamChunk, TokenUsage } from '../types'
 
 /** 上游错误体里提取可用信息（截断 200 字符，绝不带 key） */
@@ -105,6 +106,7 @@ export async function chatOnce(
   messages: ModelMessage[],
   opts: ChatOnceOptions,
 ): Promise<ChatResult> {
+  assertProviderModelAllowed(target.provider, target.model, target.baseUrl)
   const t = withTimeoutSignal(opts.signal, opts.timeoutMs)
   try {
     const res = await fetch(`${target.baseUrl.replace(/\/$/, '')}/chat/completions`, {
@@ -157,6 +159,7 @@ export async function* chatStream(
   messages: ModelMessage[],
   opts: ChatStreamOptions,
 ): AsyncGenerator<StreamChunk> {
+  assertProviderModelAllowed(target.provider, target.model, target.baseUrl)
   const t = withTimeoutSignal(opts.signal, opts.timeoutMs)
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
@@ -219,6 +222,7 @@ export async function probe(target: ProviderTarget, timeoutMs: number): Promise<
   const started = Date.now()
   const t = withTimeoutSignal(undefined, timeoutMs)
   try {
+    assertProviderModelAllowed(target.provider, target.model, target.baseUrl)
     const res = await fetch(`${target.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${target.key}` },

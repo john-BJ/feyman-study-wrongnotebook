@@ -52,7 +52,6 @@ process.env.SILICONFLOW_KEY_ASR = 'qa-fake-qa-asr'
 process.env.SILICONFLOW_KEY_DEEPSEEK = 'qa-fake-qa-chat'
 process.env.MODEL_ASR = 'XingChenAGI/XingChenASR-V3.2-Ultra'
 process.env.MODEL_DEEPSEEK = 'deepseek-ai/DeepSeek-V4.1-Flash'
-process.env.MODEL_OCR = 'PaddlePaddle/PaddleOCR-VL-1.5'
 process.env.GATEWAY_MAX_RETRIES = '0'
 process.env.GATEWAY_BREAKER_THRESHOLD = '1000'
 

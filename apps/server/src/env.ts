@@ -126,11 +126,10 @@ export const env = {
   siliconflow: {
     baseUrl: envStr('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1'),
     keyAsr: envStr('SILICONFLOW_KEY_ASR'),
-    /** 以下 OCR 变量仅用于 rdfz 专属 `/v1/ocr` 外部 API 与模型网关 ocr 角色，不参与网页识别主流程 */
-    keyOcr: envStr('SILICONFLOW_KEY_OCR'),
+    /** 硅基流动仅可调用 XingChenAGI/XingChenASR-V3.2-Ultra 与 deepseek-ai/DeepSeek-V4.1-Flash；
+     *  旧 OCR 变量（SILICONFLOW_KEY_OCR / MODEL_OCR / MODEL_OCR_FALLBACK）已移除：
+     *  rdfz 专属 /v1/ocr 外部 API 改走 DeepSeek-V4.1-Flash（兜底智谱 GLM），不再调用 PaddleOCR-VL */
     keyDeepseek: envStr('SILICONFLOW_KEY_DEEPSEEK'),
-    modelOcr: envStr('MODEL_OCR', 'PaddlePaddle/PaddleOCR-VL-1.5'),
-    modelOcrFallback: envStr('MODEL_OCR_FALLBACK', envStr('MODEL_DEEPSEEK', 'deepseek-ai/DeepSeek-V4.1-Flash')),
     modelDeepseek: envStr('MODEL_DEEPSEEK', 'deepseek-ai/DeepSeek-V4.1-Flash'),
     modelFeynman: envStr('MODEL_FEYNMAN', envStr('MODEL_DEEPSEEK', 'deepseek-ai/DeepSeek-V4.1-Flash')),
     modelAsr: envStr('MODEL_ASR', 'XingChenAGI/XingChenASR-V3.2-Ultra'),
@@ -191,7 +190,7 @@ export const env = {
      */
     hostedDisabled: (isRdfzHosted || modelMode === 'platform') && envStr('DUAL_HOSTED_ENABLED') !== '1',
     embedding: {
-      provider: (envStr('EMBEDDING_PROVIDER', 'siliconflow') || 'siliconflow') as 'siliconflow' | 'none',
+      provider: (envStr('EMBEDDING_PROVIDER', 'none') || 'none') as 'siliconflow' | 'none',
       baseUrl: envStr('EMBEDDING_BASE_URL') || envStr('SILICONFLOW_BASE_URL', 'https://api.siliconflow.cn/v1'),
       key: envStr('EMBEDDING_KEY') || envStr('SILICONFLOW_KEY_DEEPSEEK'),
       model: envStr('MODEL_EMBEDDING', 'BAAI/bge-m3') || 'BAAI/bge-m3',

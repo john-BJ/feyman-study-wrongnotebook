@@ -34,7 +34,7 @@ pnpm run start:api      # 等价于 pnpm --filter @cuoti/server api
 |---|---|---|---|
 | `cuoti-chat` | 解题 / 对话 | 硅基流动 `DeepSeek-V4.1-Flash`（失败兜底智谱 `glm-5.3-flash`） | `/v1/chat/completions`（仅文本） |
 | `cuoti-vision` | 看图对话 / 手写识别 | 智谱 `glm-5.3-flash`（失败兜底 DeepSeek） | `/v1/chat/completions`（支持 `image_url`） |
-| `cuoti-ocr` | 印刷体 OCR | 硅基流动 `PaddleOCR-VL-1.5`（兜底 DeepSeek） | `/v1/ocr` |
+| `cuoti-ocr` | 印刷体 OCR | 硅基流动 `DeepSeek-V4.1-Flash`（兜底智谱 `glm-5.3-flash`；禁止经硅基流动调用 PaddleOCR-VL） | `/v1/ocr` |
 | `cuoti-asr` | 语音转写 | 硅基流动 `XingChenASR-V3.2-Ultra` | `/v1/audio/transcriptions` |
 
 可用 `GET /v1/models` 查看当前 Key 可用的别名（返回 `id` / `capabilities` / 上游模型名，不含上游地址与密钥）。
@@ -100,7 +100,7 @@ curl -X POST https://<api-host>/v1/ocr \
 ```
 
 - `file`：jpeg / png / webp，≤ 10MB；`store=1` 时把原图额外存入归档 Blob（默认不存）。
-- 返回 `{ "request_id", "model": "cuoti-ocr", "text", "meta": { "ms", "bytes", "mime" } }`。PaddleOCR-VL 单次常见 30–70 秒，服务端超时由 `OCR_TIMEOUT_SEC`（默认 150 秒）控制，客户端请设置足够长的超时。
+- 返回 `{ "request_id", "model": "cuoti-ocr", "text", "meta": { "ms", "bytes", "mime" } }`。模型走硅基流动 `DeepSeek-V4.1-Flash`（兜底智谱 `glm-5.3-flash`），服务端超时由 `OCR_TIMEOUT_SEC`（默认 150 秒）控制；不再调用 PaddleOCR-VL。
 
 ### 5.3 语音转写
 
@@ -140,7 +140,7 @@ curl "https://<api-host>/v1/usage?days=7" -H "Authorization: Bearer ck_live_xxx_
 - **每分钟请求 / token**：进程内滑动窗口（单实例有效；多实例部署需改造为共享存储如 Redis）。
 - **每日 token**：按当日审计文件汇总；`ARCHIVE_MODE=0` 时跨重启不保留。
 - **上游兜底**：同一角色按目标链依次尝试（主目标失败重试 ≤ `GATEWAY_MAX_RETRIES` 次后切下一个目标）；连续失败达到 `GATEWAY_BREAKER_THRESHOLD` 次后熔断 `GATEWAY_BREAKER_COOLDOWN_MS`，冷却后半开试探一次；`/v1` 不回退平台模型。
-- **探活缓存**：`/api/models/health` 的通道探活结果缓存 `GATEWAY_HEALTH_CACHE_MS`（默认 60 秒），避免频繁触发 PaddleOCR 的慢探活。
+- **探活缓存**：`/api/models/health` 的通道探活结果缓存 `GATEWAY_HEALTH_CACHE_MS`（默认 60 秒），避免频繁触发上游探活。
 
 ## 8. 数据存档联动
 

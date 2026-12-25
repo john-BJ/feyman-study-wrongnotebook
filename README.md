@@ -250,7 +250,7 @@ F3 的多页连续拍摄需要 ⑭ 批量导入承载；在 ⑭ 落地前，取�
 | 前端 | React 18 + Vite 5 + TypeScript，KaTeX 渲染公式 |
 | 后端 | Fastify 4（BFF + 静态托管），TypeScript |
 | 存储 | JSON 文件（全量内存 + 临时文件原子改名），图片落本地目录 |
-| 模型 | 硅基流动（DeepSeek-V4.1-Flash / ASR；`/v1/ocr` 外部 API 可选 PaddleOCR-VL）+ 智谱（GLM-5.3-Flash，网页题目识别单通道） |
+| 模型 | 硅基流动（仅 DeepSeek-V4.1-Flash / XingChenASR-V3.2-Ultra，`/v1/ocr` 外部 API 走 DeepSeek-V4.1-Flash，兜底智谱 GLM）+ 智谱（仅官方平台 GLM-5.3-Flash，网页题目识别单通道；禁止经硅基流动调用 GLM / OCR / 向量模型） |
 | 判题 | SymPy 符号等价判定（可选依赖），失败降级 LLM |
 | 测试 | tsx 脚本 + puppeteer-core（复用系统 Edge/Chrome） |
 
@@ -316,7 +316,7 @@ node scripts/export-sqlite-to-json.mjs --db data/app.db --out data/db.json
 ### 接入真实模型
 
 - **宿主平台模型（默认，免填 Key）**：未配置直连密钥时，模型调用统一经宿主 `runtimeServices.chatCompletion`（平台默认 DeepSeek-V4.1-Flash，支持文本与传图）；页面先完成学生登录（或宿主注入身份）后再点「设置 → 模型连接 → 测试连接」，未登录会显示“未登录”而不是误报模型失败。探活发送一次简短 `ping`（最多 64 token），不包含题目内容。
-- **可选直连模型**：仅在自托管或平台拒绝外网、且你拥有密钥时，才在服务端 `.env` 配置 `ZHIPU_KEY_GLM`（网页识别视觉单通道）与 `SILICONFLOW_KEY_DEEPSEEK`（文本/推理；ASR 另需 `SILICONFLOW_KEY_ASR`；仅使用 `/v1/ocr` 外部 API 才需 `SILICONFLOW_KEY_OCR`），并设置 `MODEL_MODE=auto` 或 `direct`；密钥永不下发浏览器或客户端。
+- **可选直连模型**：仅在自托管或平台拒绝外网、且你拥有密钥时，才在服务端 `.env` 配置 `ZHIPU_KEY_GLM`（网页识别视觉单通道）与 `SILICONFLOW_KEY_DEEPSEEK`（文本/推理；ASR 另需 `SILICONFLOW_KEY_ASR`；`/v1/ocr` 外部 API 走 `MODEL_DEEPSEEK`（兜底智谱 GLM），不再需要 `SILICONFLOW_KEY_OCR`，该旧变量已移除、不要再配置），并设置 `MODEL_MODE=auto` 或 `direct`；密钥永不下发浏览器或客户端。
 - 重启服务后在「设置 → 模型连接」点一次测试，确认各通道状态；`MODEL_MODE=auto` 下直连失败/未配置时在课件上下文回退宿主平台模型，`platform` 只走宿主模型。
 - 未配置任何模型且无宿主上下文时，上传演示样本仅走本地/Mock 演示链路；真实图片会明确提示模型未配置。
 
@@ -437,7 +437,7 @@ pnpm run verify:rdfz
 - 未配置直连模型时，四个主通道共用一次宿主平台模型探活（`maxTokens=64`，避免默认思考模式把 1 token 预算耗尽导致空内容；不再发送 1 token 的探活消息）。
 - 探活错误分类：`401/403` / `UNAUTHORIZED` 显示为 `status: "unauthenticated"`（“未登录”，需先在页面完成学生登录）；模型空内容或请求异常显示为 `status: "failed"` 并给出对应原因，不再把未登录误报为“模型请求失败”。
 - `live_ready` 仅要求已启用的通道正常；未配置的 ASR 显示 `unconfigured` 不阻断主流程就绪，已配置但失败仍视为未就绪。
-- **识别通道说明（V0.9.8）**：网页识别只调用单个视觉大模型（平台多模态模型或直连 GLM-5.3-Flash），一次完成题目切分、题干/选项/公式与手写步骤识别；不再有 OCR 模型/OCR 通道（`gatewayMode().models` 与 `/api/models/health` 无 `ocr`）。rdfz 专属的 `/v1/ocr` 外部 API 仍保留但不在网页主流程中；平台拒绝外网时也不会直连硅基流动/智谱官方接口。
+- **识别通道说明（V0.9.8）**：网页识别只调用单个视觉大模型（平台多模态模型或直连 GLM-5.3-Flash），一次完成题目切分、题干/选项/公式与手写步骤识别；不再有 OCR 模型/OCR 通道（`gatewayMode().models` 与 `/api/models/health` 无 `ocr`）。rdfz 专属的 `/v1/ocr` 外部 API 仍保留但不在网页主流程中，且只走硅基流动 DeepSeek-V4.1-Flash（兜底智谱 GLM，不再调用 PaddleOCR-VL）；平台拒绝外网时也不会直连硅基流动/智谱官方接口。
 
 ## 数据存档（未发布）
 
@@ -473,7 +473,7 @@ pnpm run verify:rdfz
 | `PROVIDER_MODE` | `auto` | `auto` / `mock` / `live` |
 | `LLM_TIMEOUT_SEC` | `120` | 文本/视觉模型超时 |
 | `OCR_TIMEOUT_SEC` | `150` | 仅 rdfz 专属 `/v1/ocr` 外部 API 超时（网页识别 V0.9.8 起为视觉单通道，无 OCR 通道） |
-| `MODEL_OCR` | `PaddlePaddle/PaddleOCR-VL-1.5` | 仅 `/v1/ocr` 外部 API 使用的印刷体模型；网页识别不调用 |
+| `MODEL_OCR` / `SILICONFLOW_KEY_OCR` / `MODEL_OCR_FALLBACK` | 已移除 | 禁止经硅基流动调用 PaddleOCR-VL 等非白名单模型；`/v1/ocr` 改走 `MODEL_DEEPSEEK`（DeepSeek-V4.1-Flash，兜底智谱 `MODEL_GLM`） |
 | `MODEL_GLM` | `GLM-5.3-Flash` | 手写识别模型 |
 | `MODEL_DEEPSEEK` | `deepseek-ai/DeepSeek-V4.1-Flash` | 批改/推理模型 |
 | `MODEL_ASR` | `XingChenAGI/XingChenASR-V3.2-Ultra` | 语音转写 |
@@ -522,7 +522,7 @@ PROVIDER_MODE=mock
 JWT_SECRET=dev-only-change-me
 ```
 
-接入真实模型时至少补 `ZHIPU_KEY_GLM`（网页识别视觉单通道）与 `SILICONFLOW_KEY_DEEPSEEK`（文本/推理）；ASR 另补 `SILICONFLOW_KEY_ASR`，仅 `/v1/ocr` 外部 API 才需 `SILICONFLOW_KEY_OCR`；子目录部署再加 `BASE_PATH=/v4`。
+接入真实模型时至少补 `ZHIPU_KEY_GLM`（网页识别视觉单通道）与 `SILICONFLOW_KEY_DEEPSEEK`（文本/推理）；ASR 另补 `SILICONFLOW_KEY_ASR`；`/v1/ocr` 外部 API 走 `MODEL_DEEPSEEK`（兜底智谱 GLM），不再需要 `SILICONFLOW_KEY_OCR`（已移除）；子目录部署再加 `BASE_PATH=/v4`。
 
 完整模板见 [`.env.example`](.env.example)。密钥只从服务端读取，`pnpm run check:secrets` 会扫描构建产物。
 

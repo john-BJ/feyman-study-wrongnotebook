@@ -46,7 +46,7 @@ export function invalidateHealthCache(): void {
   cache.clear()
 }
 
-/** 通道探活（带缓存）：默认只打主目标；PaddleOCR 首次可能耗时接近 1 分钟 */
+/** 通道探活（带缓存）：默认只打主目标 */
 export async function probeRole(role: ChatRole, opts: { force?: boolean } = {}): Promise<ProbeResult> {
   const hit = cached<ProbeResult>(`role:${role}`, Boolean(opts.force))
   if (hit) return hit

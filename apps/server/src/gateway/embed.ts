@@ -1,6 +1,7 @@
 import { effectiveMode, env } from '../env'
 import { ApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
+import { isSiliconFlowAllowedModel, isSiliconFlowEndpoint } from '../modules/model-gateway/policy'
 
 /**
  * 嵌入通道（双路检索的向量路）。
@@ -21,6 +22,13 @@ export function embeddingConfigState(): { configured: boolean; reason: string | 
   if (env.dual.hostedDisabled) return { configured: false, reason: '托管环境未启用向量通道' }
   if (env.dual.mode === 'off') return { configured: false, reason: '双路检索已关闭（DUAL_RETRIEVAL=off）' }
   if (env.dual.embedding.provider === 'none') return { configured: false, reason: '向量通道已关闭（EMBEDDING_PROVIDER=none）' }
+  // 硅基流动仅允许 ASR 与 DeepSeek-V4.1-Flash；向量模型（如 BAAI/bge-m3）不得经硅基流动调用
+  if (isSiliconFlowEndpoint(env.dual.embedding.baseUrl) && !isSiliconFlowAllowedModel(env.dual.embedding.model)) {
+    return {
+      configured: false,
+      reason: `硅基流动仅允许调用 XingChenAGI/XingChenASR-V3.2-Ultra 与 deepseek-ai/DeepSeek-V4.1-Flash，禁止向量模型 ${env.dual.embedding.model}（已停用向量路）`,
+    }
+  }
   if (effectiveMode !== 'live') return { configured: false, reason: '演示模式下未启用向量通道' }
   if (!env.dual.embedding.key) return { configured: false, reason: '未配置嵌入密钥' }
   if (!env.dual.embedding.baseUrl) return { configured: false, reason: '未配置嵌入服务地址' }
@@ -33,6 +41,17 @@ function sleep(ms: number): Promise<void> {
 
 async function requestBatch(texts: string[], timeoutMs: number, signal?: AbortSignal): Promise<number[][]> {
   const base = env.dual.embedding.baseUrl.replace(/\/$/, '')
+  if (isSiliconFlowEndpoint(base)) {
+    const model = env.dual.embedding.model
+    if (!isSiliconFlowAllowedModel(model)) {
+      throw new ApiError(
+        403,
+        'MODEL_POLICY_DENIED',
+        '模型路由被策略拒绝',
+        `硅基流动仅允许调用 XingChenAGI/XingChenASR-V3.2-Ultra 与 deepseek-ai/DeepSeek-V4.1-Flash，已拦截向量模型 ${model}`,
+      )
+    }
+  }
   const url = `${base}/embeddings`
   const body = JSON.stringify({ model: env.dual.embedding.model, input: texts })
   const ctrl = new AbortController()

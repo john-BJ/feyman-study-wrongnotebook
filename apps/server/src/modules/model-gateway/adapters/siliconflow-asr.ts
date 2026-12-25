@@ -1,9 +1,11 @@
 import { ApiError } from '../../../lib/errors'
+import { assertProviderModelAllowed } from '../policy'
 import type { AsrInput, AsrResult, ProviderTarget } from '../types'
 import { timeoutError, upstreamError, withTimeoutSignal } from './openai-compatible'
 
 /** 语音转写：硅基流动 /audio/transcriptions（multipart） */
 export async function transcribe(target: ProviderTarget, input: AsrInput): Promise<AsrResult> {
+  assertProviderModelAllowed(target.provider, target.model, target.baseUrl)
   const timeoutMs = input.timeoutMs ?? 90000
   const t = withTimeoutSignal(input.signal, timeoutMs)
   try {
