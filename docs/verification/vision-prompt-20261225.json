@@ -1,0 +1,594 @@
+{
+  "generated_at": "2026-12-25T01:49:02.571Z",
+  "mode": "fixed",
+  "runs": 3,
+  "results": [
+    {
+      "image": "real-photo-1.jpg",
+      "sha256": "ac1125656f7aa6d24d1f05d4109c35f6a9d34d41d6e52f569dcabb2a8263964a",
+      "bytes": 176049,
+      "dims": "1280x1706",
+      "mode": "fixed",
+      "run": 1,
+      "started_at": "2026-12-25T01:47:31.443Z",
+      "ms": 13646,
+      "ok": true,
+      "trace": [
+        {
+          "role": "vision",
+          "model": "glm-5.3-flash",
+          "ms": 13637
+        }
+      ],
+      "parse_ok": true,
+      "questions": 1,
+      "stem": "21.（2023秋·喀什地区期末）已知指数函数 f(x)=a^x(a>0,a≠1) 的图象过点 (-2,9).（Ⅰ）求 a 的值；（Ⅱ）若 f(m)=2，f(n)=5/2，求 m+n 的值；（Ⅲ）求不等式 f(x²-5x-6)>1 的解集.",
+      "stem_chars": 120,
+      "stem_latex": "21.（2023秋·喀什地区期末）已知指数函数 f(x)=a^x(a>0,a\\neq 1) 的图象过点 (-2,9).\\\\（Ⅰ）求 a 的值；\\\\（Ⅱ）若 f(m)=2，f(n)=\\frac{5}{2}，求 m+n 的值；\\\\（Ⅲ）求不等式 f(x^2-5x-6)>1 的解集.",
+      "stem_latex_chars": 139,
+      "steps_count": 8,
+      "steps_latex_count": 8,
+      "steps": [
+        {
+          "idx": 1,
+          "text": "a^{-2}=9, a=1/3",
+          "latex": "a^{-2}=9,\\quad a=\\frac{1}{3}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 2,
+          "text": "(1/3)^m=2, (1/3)^n=5/2",
+          "latex": "\\left(\\frac{1}{3}\\right)^m=2,\\quad \\left(\\frac{1}{3}\\right)^n=\\frac{5}{2}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 3,
+          "text": "m=-log_3^2, n=-log_3^{5/2} = log_3^2 - log_3^5",
+          "latex": "m=-\\log_3^2,\\quad n=-\\log_3^{\\frac{5}{2}}=\\log_3^2-\\log_3^5",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 4,
+          "text": "∴ m+n = -log_3^5",
+          "latex": "\\therefore\\ m+n=-\\log_3^5",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 5,
+          "text": "f(x²-5x-6)>f(0)",
+          "latex": "f(x^2-5x-6)>f(0)",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 6,
+          "text": "<=> x²-5x-6<0",
+          "latex": "\\Leftrightarrow\\ x^2-5x-6<0",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 7,
+          "text": "(x-6)(x+1)<0",
+          "latex": "(x-6)(x+1)<0",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 8,
+          "text": "x∈(-∞,-1)∪(6,+∞)",
+          "latex": "x\\in(-\\infty,-1)\\cup(6,+\\infty)",
+          "readable": false,
+          "conf": 0.35
+        }
+      ],
+      "removed_marks_count": 1
+    },
+    {
+      "image": "real-photo-2.jpg",
+      "sha256": "6432f8467dff07bf8bfa2c79e654a759a2a297e18902da7487859cfc4044f579",
+      "bytes": 124304,
+      "dims": "1280x1706",
+      "mode": "fixed",
+      "run": 1,
+      "started_at": "2026-12-25T01:47:45.096Z",
+      "ms": 18539,
+      "ok": true,
+      "trace": [
+        {
+          "role": "vision",
+          "model": "glm-5.3-flash",
+          "ms": 18538
+        }
+      ],
+      "parse_ok": true,
+      "questions": 1,
+      "stem": "3.（23-24 高一上·江苏苏州·期末）已知函数 y=a^x（a>0 且 a≠1）在 [1,2] 上的最大值与最小值之积等于 8，设函数 f(x)=a^x/(a^x+1)。(1) 求 a 的值，并证明 g(x)=f(x)-1/2 为奇函数；(2) 若不等式 f(x)+f(1-x)-m<1 对 ∀x∈R 恒成立，求实数",
+      "stem_chars": 169,
+      "stem_latex": "3.（23-24高一上·江苏苏州·期末）已知函数 y=a^x（a>0 且 a\\neq1）在 [1,2] 上的最大值与最小值之积等于 8，设函数 f(x)=\\frac{a^x}{a^x+1}。\\n(1) 求 a 的值，并证明 g(x)=f(x)-\\frac{1}{2} 为奇函数；\\n(2) 若不等式 f(x)+f(1-x)-m<1 对 \\forall x\\in R 恒成立，求实数 m 的取值范围。",
+      "stem_latex_chars": 199,
+      "steps_count": 10,
+      "steps_latex_count": 10,
+      "steps": [
+        {
+          "idx": 1,
+          "text": "a³=8 => a=2",
+          "latex": "a^3=8 \\Rightarrow a=2",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 2,
+          "text": "f(x)=2^x/(2^x+1)",
+          "latex": "f(x)=\\frac{2^x}{2^x+1}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 3,
+          "text": "g(x)=2^{2x}/(2^x+1) - 1/2",
+          "latex": "g(x)=\\frac{2^{2x}}{2^x+1}-\\frac{1}{2}",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 4,
+          "text": "g(-x)=2^{2-x}/(2^x+1) - 1/2",
+          "latex": "g(-x)=\\frac{2^{-x}}{2^{-x}+1}-\\frac{1}{2}",
+          "readable": false,
+          "conf": 0.4
+        },
+        {
+          "idx": 5,
+          "text": "g(x)+g(-x)=1-1=0",
+          "latex": "g(x)+g(-x)=1-1=0",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 6,
+          "text": "∴ g(x) 定义域 R",
+          "latex": "\\therefore\\ \\text{g(x) 定义域 R}",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 7,
+          "text": "2 - (2^{x+1}/(3·4^x+2^{x+1})) < m+1",
+          "latex": "2-\\left(\\frac{1}{2^{x+1}}+\\frac{1}{3\\cdot4^x+2^{x+1}}\\right)<m+1",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 8,
+          "text": "⇒ m > 1 - 2/(3·4^x+2^x+1) - 2^{1-x}+2^{x+1}... > 2 - 5/(3(2^x+1)^{2-x})",
+          "latex": "\\Rightarrow m>1-\\frac{2}{3\\cdot4^x+2^{x+1}}-\\frac{2^{1-x}+2^{x+1}}{\\cdots}>2-\\frac{5}{3(2^x+1)^{2-x}}",
+          "readable": false,
+          "conf": 0.35
+        },
+        {
+          "idx": 9,
+          "text": ">: > 2 - 5(3·8-2√2) = (3-2√2)... m∈(2,+∞)",
+          "latex": ">2-\\frac{5}{3\\sqrt{2}-2\\sqrt{2}} \\Rightarrow m\\in(2,+\\infty)",
+          "readable": false,
+          "conf": 0.35
+        },
+        {
+          "idx": 10,
+          "text": "m ∈ (2,+∞)（红笔批注 3-2√2）",
+          "latex": "m\\in(2,+\\infty)",
+          "readable": true,
+          "conf": 0.8
+        }
+      ],
+      "removed_marks_count": 1
+    },
+    {
+      "image": "real-photo-1.jpg",
+      "sha256": "ac1125656f7aa6d24d1f05d4109c35f6a9d34d41d6e52f569dcabb2a8263964a",
+      "bytes": 176049,
+      "dims": "1280x1706",
+      "mode": "fixed",
+      "run": 2,
+      "started_at": "2026-12-25T01:48:03.638Z",
+      "ms": 12385,
+      "ok": true,
+      "trace": [
+        {
+          "role": "vision",
+          "model": "glm-5.3-flash",
+          "ms": 12385
+        }
+      ],
+      "parse_ok": true,
+      "questions": 1,
+      "stem": "21.（2023秋•喀什地区期末）已知指数函数f(x)=a^x(a>0,a≠1)的图象过点(-2,9).（I）求a的值；（II）若f(m)=2，f(n)=5/2，求m+n的值；（III）求不等式f(x²-5x-6)>1的解集.",
+      "stem_chars": 113,
+      "stem_latex": "21.（2023秋·喀什地区期末）已知指数函数 f(x)=a^{x}(a>0,a\\neq1) 的图象过点 (-2,9). （I）求a的值； （II）若 f(m)=2，f(n)=\\frac{5}{2}，求m+n的值； （III）求不等式 f(x^{2}-5x-6)>1 的解集.",
+      "stem_latex_chars": 138,
+      "steps_count": 8,
+      "steps_latex_count": 8,
+      "steps": [
+        {
+          "idx": 1,
+          "text": "a⁻²=9，a=1/3",
+          "latex": "a^{-2}=9,\\ a=\\frac{1}{3}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 2,
+          "text": "(1/3)^m=2，(1/3)^n=5/2",
+          "latex": "\\left(\\frac{1}{3}\\right)^{m}=2,\\ \\left(\\frac{1}{3}\\right)^{n}=\\frac{5}{2}",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 3,
+          "text": "m=-log₃2，n=-log₃(5/2)",
+          "latex": "m=-\\log_{3}2,\\ n=-\\log_{3}\\frac{5}{2}",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 4,
+          "text": "∴ m+n = -log₃5",
+          "latex": "\\therefore\\ m+n=-\\log_{3}5",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 5,
+          "text": "f(x²-5x-6)>f(0)",
+          "latex": "f(x^{2}-5x-6)>f(0)",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 6,
+          "text": "<=> x²-5x-6<0",
+          "latex": "\\Leftrightarrow\\ x^{2}-5x-6<0",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 7,
+          "text": "(x-6)(x+1)<0",
+          "latex": "(x-6)(x+1)<0",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 8,
+          "text": "x∈(-∞,-1)∪(6,+∞)",
+          "latex": "x\\in(-\\infty,-1)\\cup(6,+\\infty)",
+          "readable": true,
+          "conf": 0.7
+        }
+      ],
+      "removed_marks_count": 1
+    },
+    {
+      "image": "real-photo-2.jpg",
+      "sha256": "6432f8467dff07bf8bfa2c79e654a759a2a297e18902da7487859cfc4044f579",
+      "bytes": 124304,
+      "dims": "1280x1706",
+      "mode": "fixed",
+      "run": 2,
+      "started_at": "2026-12-25T01:48:16.027Z",
+      "ms": 16128,
+      "ok": true,
+      "trace": [
+        {
+          "role": "vision",
+          "model": "glm-5.3-flash",
+          "ms": 16128
+        }
+      ],
+      "parse_ok": true,
+      "questions": 1,
+      "stem": "3.（23-24高一上·江苏苏州·期末）已知函数 y=a^x（a>0 且 a≠1）在 [1,2] 上的最大值与最小值之积等于 8，设函数 f(x)=a^x/(a^x+1)。(1) 求 a 的值，并证明 g(x)=f(x)-1/2 为奇函数；(2) 若不等式 f(x)+f(1-x)-m<1 对 ∀x∈R 恒成立，求实数 ",
+      "stem_chars": 168,
+      "stem_latex": "3.（23-24高一上·江苏苏州·期末）已知函数 y=a^x（a>0 且 a\\neq 1）在 [1,2] 上的最大值与最小值之积等于 8，设函数 f(x)=\\frac{a^x}{a^x+1}。(1) 求 a 的值，并证明 g(x)=f(x)-\\frac{1}{2} 为奇函数；(2) 若不等式 f(x)+f(1-x)-m<1 对 \\forall x\\in\\mathbb{R} 恒成立，求实数 m 的取值范围.",
+      "stem_latex_chars": 204,
+      "steps_count": 12,
+      "steps_latex_count": 11,
+      "steps": [
+        {
+          "idx": 1,
+          "text": "a^3=8，a=2",
+          "latex": "a^3=8,\\ a=2",
+          "readable": true,
+          "conf": 0.95
+        },
+        {
+          "idx": 2,
+          "text": "f(x)=2^x/(2^x+1)",
+          "latex": "f(x)=\\frac{2^x}{2^x+1}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 3,
+          "text": "g(x)=2^x/(2^x+1)-1/2",
+          "latex": "g(x)=\\frac{2^x}{2^x+1}-\\frac{1}{2}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 4,
+          "text": "g(-x)=2^{-x}/(2^{-x}+1)-1/2",
+          "latex": "g(-x)=\\frac{2^{-x}}{2^{-x}+1}-\\frac{1}{2}",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 5,
+          "text": "g(x)+g(-x)=1-1=0",
+          "latex": "g(x)+g(-x)=1-1=0",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 6,
+          "text": "∵ B 定义域 R …",
+          "latex": null,
+          "readable": false,
+          "conf": 0.35
+        },
+        {
+          "idx": 7,
+          "text": "⟹ 2-(1/(2^{x+1}+2^{1-x})) < m+1",
+          "latex": "2-\\frac{1}{2^{x+1}+2^{1-x}}<m+1",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 8,
+          "text": "⟹ m>1-(2^x+2^{1-x}+2)/(3+2^x+2^{1-x})",
+          "latex": "m>1-\\frac{2^x+2^{1-x}+2}{3+2^x+2^{1-x}}",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 9,
+          "text": "> 2-5/(3+(2^x+2^{1-x}))",
+          "latex": "> 2-\\frac{5}{3+(2^x+2^{1-x})}",
+          "readable": true,
+          "conf": 0.75
+        },
+        {
+          "idx": 10,
+          "text": "> 2-5(3+8-2√2)",
+          "latex": "> 2-\\frac{5}{(3+8-2\\sqrt{2})}",
+          "readable": false,
+          "conf": 0.4
+        },
+        {
+          "idx": 11,
+          "text": "m∈(3-2√2, +∞)",
+          "latex": "m\\in(3-2\\sqrt{2},+\\infty)",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 12,
+          "text": "m∈(1/16, +∞)（页边批注）",
+          "latex": "m\\in\\left(\\frac{1}{16},+\\infty\\right)",
+          "readable": false,
+          "conf": 0.4
+        }
+      ],
+      "removed_marks_count": 0
+    },
+    {
+      "image": "real-photo-1.jpg",
+      "sha256": "ac1125656f7aa6d24d1f05d4109c35f6a9d34d41d6e52f569dcabb2a8263964a",
+      "bytes": 176049,
+      "dims": "1280x1706",
+      "mode": "fixed",
+      "run": 3,
+      "started_at": "2026-12-25T01:48:32.157Z",
+      "ms": 13108,
+      "ok": true,
+      "trace": [
+        {
+          "role": "vision",
+          "model": "glm-5.3-flash",
+          "ms": 13107
+        }
+      ],
+      "parse_ok": true,
+      "questions": 1,
+      "stem": "21.（2023秋•喀什地区期末）已知指数函数 f(x)=a^x(a>0,a≠1) 的图象过点 (-2,9)．（I）求 a 的值；（II）若 f(m)=2, f(n)=5/2，求 m+n 的值；（III）求不等式 f(x^2-5x-6)>1 的解集.",
+      "stem_chars": 125,
+      "stem_latex": "21.（2023秋•喀什地区期末）已知指数函数 f(x)=a^{x}(a>0,a\\neq 1) 的图象过点 (-2,9).（I）求 a 的值；（II）若 f(m)=2,\\ f(n)=\\frac{5}{2}，求 m+n 的值；（III）求不等式 f(x^{2}-5x-6)>1 的解集.",
+      "stem_latex_chars": 142,
+      "steps_count": 10,
+      "steps_latex_count": 10,
+      "steps": [
+        {
+          "idx": 1,
+          "text": "a^-2 = 9,  a = 1/3",
+          "latex": "a^{-2}=9,\\ a=\\frac{1}{3}",
+          "readable": true,
+          "conf": 0.95
+        },
+        {
+          "idx": 2,
+          "text": "(1/3)^m = 2,  (1/3)^n = 5/2",
+          "latex": "\\left(\\frac{1}{3}\\right)^{m}=2,\\ \\left(\\frac{1}{3}\\right)^{n}=\\frac{5}{2}",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 3,
+          "text": "m = -log_3 2,  n = -log_3^{5/2}",
+          "latex": "m=-\\log_{3}2,\\ n=-\\log_{3}^{\\frac{5}{2}}",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 4,
+          "text": "= log_3 2^{-1} - log_3 5",
+          "latex": "=\\log_{3}2^{-1}-\\log_{3}5",
+          "readable": false,
+          "conf": 0.5
+        },
+        {
+          "idx": 5,
+          "text": "∴ m+n = -log_3 5",
+          "latex": "\\therefore\\ m+n=-\\log_{3}5",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 6,
+          "text": "∴ f(x^2-5x-6) > f(0)",
+          "latex": "\\therefore\\ f(x^{2}-5x-6)>f(0)",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 7,
+          "text": "<=> x^2-5x-6 < 0",
+          "latex": "\\iff\\ x^{2}-5x-6<0",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 8,
+          "text": "(x-6)(x+1) < 0",
+          "latex": "(x-6)(x+1)<0",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 9,
+          "text": "x ∈ (-∞,-1) ∪ (6,+∞)",
+          "latex": "x\\in(-\\infty,-1)\\cup(6,+\\infty)",
+          "readable": true,
+          "conf": 0.8
+        },
+        {
+          "idx": 10,
+          "text": "-1 < x < 6",
+          "latex": "-1<x<6",
+          "readable": true,
+          "conf": 0.75
+        }
+      ],
+      "removed_marks_count": 1
+    },
+    {
+      "image": "real-photo-2.jpg",
+      "sha256": "6432f8467dff07bf8bfa2c79e654a759a2a297e18902da7487859cfc4044f579",
+      "bytes": 124304,
+      "dims": "1280x1706",
+      "mode": "fixed",
+      "run": 3,
+      "started_at": "2026-12-25T01:48:45.272Z",
+      "ms": 17298,
+      "ok": true,
+      "trace": [
+        {
+          "role": "vision",
+          "model": "glm-5.3-flash",
+          "ms": 17298
+        }
+      ],
+      "parse_ok": true,
+      "questions": 1,
+      "stem": "3.（23-24高一上·江苏苏州·期末）已知函数 y=a^x（a>0 且 a≠1）在[1,2]上的最大值与最小值之积等于8，设函数 f(x)=a^x/(a^x+1)。(1)求 a 的值，并证明 g(x)=f(x)-1/2 为奇函数；(2)若不等式 f(x)+f(1-x)-m<1 对 ∀x∈R 恒成立，求实数 m 的取值",
+      "stem_chars": 163,
+      "stem_latex": "3.（23-24高一上·江苏苏州·期末）已知函数 y=a^x（a>0 且 a\\neq1）在[1,2]上的最大值与最小值之积等于8，设函数 f(x)=\\frac{a^x}{a^x+1}。(1)求 a 的值，并证明 g(x)=f(x)-\\frac{1}{2} 为奇函数；(2)若不等式 f(x)+f(1-x)-m<1 对 \\forall x\\in R 恒成立，求实数 m 的取值范围。",
+      "stem_latex_chars": 190,
+      "steps_count": 11,
+      "steps_latex_count": 10,
+      "steps": [
+        {
+          "idx": 1,
+          "text": "a^3=8, a=2",
+          "latex": "a^3=8, a=2",
+          "readable": true,
+          "conf": 0.9
+        },
+        {
+          "idx": 2,
+          "text": "f(x)=2^x/(2^x+1)",
+          "latex": "f(x)=\\frac{2^x}{2^x+1}",
+          "readable": true,
+          "conf": 0.85
+        },
+        {
+          "idx": 3,
+          "text": "g(x)=2^{2x}/(2^x+1)-1/2",
+          "latex": "g(x)=\\frac{2^{2x}}{2^x+1}-\\frac{1}{2}",
+          "readable": false,
+          "conf": 0.35
+        },
+        {
+          "idx": 4,
+          "text": "g(-x)=2^{-x}/(2^x+1)-1/2",
+          "latex": "g(-x)=\\frac{2^{-x}}{2^x+1}-\\frac{1}{2}",
+          "readable": false,
+          "conf": 0.35
+        },
+        {
+          "idx": 5,
+          "text": "g(x)+g(-x)=1-1/2-...=0",
+          "latex": "g(x)+g(-x)=1-\\frac{1}{2}-\\frac{1}{2}=0",
+          "readable": true,
+          "conf": 0.7
+        },
+        {
+          "idx": 6,
+          "text": "∵ x∈定义域 R",
+          "latex": null,
+          "readable": true,
+          "conf": 0.6
+        },
+        {
+          "idx": 7,
+          "text": "2-(1/(2^x+1)+2^{1-x}/(3+2^x+2^{-x}))<m+1",
+          "latex": "2-\\left(\\frac{1}{2^x+1}+\\frac{2^{1-x}}{3+2^x+2^{-x}}\\right)<m+1",
+          "readable": false,
+          "conf": 0.3
+        },
+        {
+          "idx": 8,
+          "text": "m>1-(2^{x+2}-x+2)/(3+2^x+2^{-x})",
+          "latex": "m>1-\\frac{2^{x+2-x}+2}{3+2^x+2^{-x}}",
+          "readable": false,
+          "conf": 0.3
+        },
+        {
+          "idx": 9,
+          "text": ">2-5(2^x+2^{-x})/(3+2^x+2^{-x})",
+          "latex": "2-\\frac{5(2^x+2^{-x})}{3+2^x+2^{-x}}",
+          "readable": false,
+          "conf": 0.3
+        },
+        {
+          "idx": 10,
+          "text": ">2-5(3+2^{x}-2\\sqrt{2})",
+          "latex": ">2-5(3+2^{x}-2\\sqrt{2})",
+          "readable": false,
+          "conf": 0.3
+        },
+        {
+          "idx": 11,
+          "text": "m∈(2,+∞)",
+          "latex": "m\\in(2,+\\infty)",
+          "readable": true,
+          "conf": 0.8
+        }
+      ],
+      "removed_marks_count": 1
+    }
+  ]
+}

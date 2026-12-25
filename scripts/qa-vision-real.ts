@@ -48,7 +48,10 @@ interface RunRecord {
   questions?: number
   stem?: string
   stem_chars?: number
+  stem_latex?: string
+  stem_latex_chars?: number
   steps_count?: number
+  steps_latex_count?: number
   steps?: { idx: number; text: string; latex: string | null; readable: boolean; conf: number }[]
   removed_marks_count?: number
 }
@@ -74,6 +77,7 @@ function summarize(meta: { sha256: string; bytes: number; dims: string }, file: 
     conf: Math.round(Number(s.conf) * 100) / 100,
   }))
   const stem = String(q?.stem_text ?? vision.stem_text ?? '')
+  const stemLatex = String(q?.stem_latex ?? '')
   return {
     image: path.basename(file),
     sha256: meta.sha256,
@@ -82,7 +86,10 @@ function summarize(meta: { sha256: string; bytes: number; dims: string }, file: 
     questions: vision.questions?.length ?? 1,
     stem: stem.slice(0, 160),
     stem_chars: stem.length,
+    stem_latex: stemLatex.slice(0, 240),
+    stem_latex_chars: stemLatex.length,
     steps_count: steps.length,
+    steps_latex_count: steps.filter((s) => Boolean(s.latex && s.latex.trim())).length,
     steps,
     removed_marks_count: (q?.removed_marks ?? vision.removed_marks ?? []).length,
   }
@@ -109,7 +116,10 @@ async function runFixed(file: string, meta: { sha256: string; bytes: number; dim
       questions: sum.questions,
       stem: sum.stem,
       stem_chars: sum.stem_chars,
+      stem_latex: sum.stem_latex,
+      stem_latex_chars: sum.stem_latex_chars,
       steps_count: sum.steps_count,
+      steps_latex_count: sum.steps_latex_count,
       steps: sum.steps,
       removed_marks_count: sum.removed_marks_count,
     }
@@ -187,7 +197,10 @@ async function runBaseline(file: string, meta: { sha256: string; bytes: number; 
           questions: sum.questions,
           stem: sum.stem,
           stem_chars: sum.stem_chars,
+          stem_latex: sum.stem_latex,
+          stem_latex_chars: sum.stem_latex_chars,
           steps_count: sum.steps_count,
+          steps_latex_count: sum.steps_latex_count,
           steps: sum.steps,
           removed_marks_count: sum.removed_marks_count,
         })
@@ -246,8 +259,10 @@ for (const run of Array.from({ length: runs }, (_, i) => i + 1)) {
         content_chars: rec.content_chars ?? null,
         parse_ok: rec.parse_ok ?? null,
         steps_count: rec.steps_count ?? null,
+        steps_latex_count: rec.steps_latex_count ?? null,
         removed_marks_count: rec.removed_marks_count ?? null,
         stem_chars: rec.stem_chars ?? null,
+        stem_latex_chars: rec.stem_latex_chars ?? null,
       }),
     )
   }

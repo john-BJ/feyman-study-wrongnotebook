@@ -22,7 +22,7 @@ const TIPS = [
   '框选的题目范围已提交识别；框外的其他题目和草稿不会送去识别。',
   '公式里的上标、下标和负号最容易认错，下一步可以逐条改。',
   '没有手写步骤的选择题/填空题会直接给出答案与解析；写了步骤的仍会逐步判分。',
-  '识别通常需要十几秒，页面会自动进入下一步，无需重复点击。',
+  'AI 已自动附带识图要求（题目转 LaTeX、手写步骤分步）：通常十几秒，页面会自动进入下一步，无需重复点击。',
 ]
 
 export function RecognizeView({ flow }: { flow: FlowApi }) {
@@ -114,7 +114,7 @@ export function RecognizeView({ flow }: { flow: FlowApi }) {
           </p>
           {uploaded && task && !succeeded && task.status === 'running' && elapsed >= 45 && (
             <p className="hint" role="status">
-              模型仍在处理这张照片（复杂手写题通常需要 1–2 分钟），请勿关闭页面；超时会提示重试并保留照片。
+              模型仍在处理这张照片（通常 10–30 秒，复杂手写可能稍久），请勿关闭页面；超时会自动提示重试并保留照片。
             </p>
           )}
 

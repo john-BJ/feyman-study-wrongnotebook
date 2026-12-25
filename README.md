@@ -2,11 +2,20 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.12-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.13-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.12**（错题上传支持**单图 / 多图**两种模式；上传后自动识别图片内含几道题，多题时页面顶部提供**题号圆圈导航**（参考小猿搜题，点圆圈跳转定位），每道题单独展示识别结果，**逐题确认后才录入错题本**、未确认不写入台账）
+**当前版本：V0.9.13**（发送图片时自动附带明确识图提示词：题目转 LaTeX、手写步骤整理为分步格式；真实手写图识别稳定在 12–19 秒）
+
+## V0.9.13 更新说明（2026-12-25）
+
+- **随图提示词**：`apps/server/src/gateway/live.ts` 新增 `VISION_TASK_PROMPT`，`liveVision` 每次请求视觉模型时都把它作为 user 消息首个文本块与图片一起发送（同一 message 自动附带）。内容为优化后的明确要求：「请帮我识别图片中的题目并转换为 LaTeX 文本，识别我提供的题目步骤，并整理为分步格式」，并补充题干/选项转写、手写步骤逐条 `text` + `latex`、不合并/不改写/不补全。
+- **字段级约束**：`VISION_SYSTEM` 升级为 `stem_latex` 输出整道题（含文字与公式）的完整 LaTeX 文本（不带 `$` 定界符）；手写步骤按书写顺序整理为 `steps[]` 分步格式（一行通常一步，一行多个独立步骤拆条），每步给出原始文字 `text` 与 LaTeX 公式 `latex`。
+- **全链路覆盖**：单图识别、多图识别、复做再识别统一走 `/api/recognize` → `call('vision')` → `liveVision`；直连智谱与平台模型（`platformCompletion`）共用同一组 messages，均自动附带提示词。
+- **等待体验**：真实手写图 6/6 首次尝试成功（12.4–18.5s，均值约 15.2s），无重试、无超时；识别等待页小贴士与 45 秒提示按实测更新（通常 10–30 秒），保留实时用时与阶段进度。
+- **验证**：`tests/unit/vision-prompt-v0913.test.ts` 2 条（提示词覆盖 + 请求体断言）；真实图对照见 `docs/verification/vision-prompt-20261225.md` 与同名 JSON（6/6 成功、步骤与 LaTeX 覆盖统计）；`test:unit` 174/174、`test:v098` 46/46、`test:api:gateway` 28/28、`typecheck`、`build`、`check:secrets` 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.13`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.13]`。
 
 ## V0.9.12 更新说明（2026-12-24）
 
@@ -428,7 +437,7 @@ pnpm run verify:rdfz
 - 未配置直连模型时，四个主通道共用一次宿主平台模型探活（`maxTokens=64`，避免默认思考模式把 1 token 预算耗尽导致空内容；不再发送 1 token 的探活消息）。
 - 探活错误分类：`401/403` / `UNAUTHORIZED` 显示为 `status: "unauthenticated"`（“未登录”，需先在页面完成学生登录）；模型空内容或请求异常显示为 `status: "failed"` 并给出对应原因，不再把未登录误报为“模型请求失败”。
 - `live_ready` 仅要求已启用的通道正常；未配置的 ASR 显示 `unconfigured` 不阻断主流程就绪，已配置但失败仍视为未就绪。
-- **识别通道说明（V0.9.8）**：网页识别只调用单个视觉大模型（平台多模态模型或直连 GLM-5.3-Flash），一次完成题目切分、题干/选项/公式与手写步骤识别；不再有 OCR 模型/OCR 通道（`gatewayMode().models` 与 `/api/models/health` 无 `ocr`）。rdfz 专属的 `/v1/ocr` 外部 API（PaddleOCR-VL）仍保留但不在网页主流程中；平台拒绝外网时也不会直连硅基流动/智谱官方接口。
+- **识别通道说明（V0.9.8）**：网页识别只调用单个视觉大模型（平台多模态模型或直连 GLM-5.3-Flash），一次完成题目切分、题干/选项/公式与手写步骤识别；不再有 OCR 模型/OCR 通道（`gatewayMode().models` 与 `/api/models/health` 无 `ocr`）。rdfz 专属的 `/v1/ocr` 外部 API 仍保留但不在网页主流程中；平台拒绝外网时也不会直连硅基流动/智谱官方接口。
 
 ## 数据存档（未发布）
 

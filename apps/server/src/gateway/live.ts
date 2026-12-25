@@ -222,18 +222,32 @@ export const VISION_SYSTEM =
   '图片可能整体被旋转（0/90/180/270 度），请按文字实际方向阅读，不要按画面方向。' +
   '黑底白字、反色、深色模式截图也按文字的实际方向与内容阅读（不要因为它们不像试卷就忽略）。' +
   '第一步先判断图片里有几道题，按从上到下、从左到右编号；每道题单独输出一个对象，不同题的手写步骤不得合并。' +
-  '每道题：bbox 是题目区域 [x,y,w,h]（整图像素坐标）；stem_text 原样抄写该题的印刷体题干（没有就给空串）；' +
-  '题干里的公式用 LaTeX 写进 stem_latex（没有就给空串）；' +
+  '每道题：bbox 是题目区域 [x,y,w,h]（整图像素坐标）；stem_text 原样抄写该题的印刷体题干（纯文本，没有就给空串）；' +
+  '题干与选项需转换为 LaTeX 文本：stem_latex 放整道题干（含文字与公式）的完整 LaTeX 表示（中文可直接保留或放进 ' +
+  '\\text{}，公式用标准 LaTeX 命令，不要加 $ 或 $$ 定界符；没有题干就给空串）；' +
   'question_type 取 single_choice/multi_choice/fill_blank/solution/true_false，判断不了用 unknown；' +
   '选择题 options 给 2-8 个选项（key 为 A/B/C/D…，text 为选项内容）；' +
-  '是否有学生手写由你判断：steps 只放该题下学生手写的内容，按行切片原样转写，没有手写就给空数组，不要编造步骤；' +
+  '是否有学生手写由你判断：识别学生手写的解题步骤并整理为分步格式 —— steps 按书写顺序逐条输出（idx 从 1 递增），' +
+  '一行通常一步，一行内明显包含多个独立步骤时拆成多条；每条 text 为该步的原始文字转写，latex 为该步对应的 LaTeX 公式' +
+  '（没有公式就给空串）；没有手写就给空数组，不要编造步骤；' +
   'steps 不要预先替学生合并或改写逻辑；被划掉/涂改的内容放进该题的 removed_marks，不要混入 steps。' +
   '保留原始写法，不要纠正错误、不要补全步骤。单题也输出长度为 1 的 questions 数组。' +
   '图片中没有任何题目或手写内容时（如标题图、表情包、纯背景），仍输出长度为 1 的 questions：stem_text 给空串、steps 给空数组，不要编造。' +
   'JSON 语法必须严格合法：每个键名后紧跟英文冒号，每个字符串值（含以 > < = 等符号开头的手写文本）都必须用英文双引号完整包裹。' +
   '只输出一个 JSON 对象，禁止在 steps 里再嵌套 steps。' + JSON_ONLY
 
+/**
+ * 发送图片时自动附带的明确任务提示词（V0.9.13）：
+ * 每条视觉请求（拍题识别 / 复做再识别 / 多图识别）都经 liveVision 把它放在 user 文本块首位，与图片同一个 message 发给模型；
+ * 明确要求「题目识别 + 转 LaTeX 文本 + 手写步骤识别 + 整理为分步格式」，字段级约束由 VISION_SYSTEM 与下方 schema 兜底。
+ */
+export const VISION_TASK_PROMPT =
+  '请帮我识别图片中的题目并转换为 LaTeX 文本，识别我提供的题目步骤，并整理为分步格式。' +
+  '要求：题干与选项完整转写（stem_text 为纯文本、stem_latex 为整道题的 LaTeX 文本）；' +
+  '学生手写步骤按书写顺序逐条整理进 steps（每条含原始文字 text 与对应公式 latex），不要合并、改写或补全步骤。'
+
 export const VISION_USER =
+  `${VISION_TASK_PROMPT} ` +
   '按此 schema 输出：{"questions":[{"idx":1,"bbox":[x,y,w,h],"stem_text":"","stem_latex":"","question_type":"solution",' +
   '"options":[{"key":"A","text":""}],"steps":[{"idx":1,"text":"","latex":"","bbox":[x,y,w,h],"readable":true,"conf":0.8,' +
   '"status":"verified"}],"removed_marks":[{"idx":1,"reason":"crossed_out","text":"","bbox":[x,y,w,h]}]}]}。' +

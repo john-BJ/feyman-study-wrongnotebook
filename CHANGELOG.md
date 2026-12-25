@@ -2,6 +2,29 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.13] - 2026-12-25
+
+基线 `0.9.12`。针对 rdfz 站「等待时间长、页面长时间无变化」的反馈，梳理视觉识别请求链路：每条视觉请求本来就会发送 `VISION_SYSTEM` + `VISION_USER`，但缺少明确的自然语言任务指令，`stem_latex` 只要求写公式、步骤只要求按行转写；本版在发送图片时自动附带明确的优化提示词，并补齐题干 LaTeX 与手写步骤分步整理约束。
+
+### 随图提示词自动附带（`apps/server/src/gateway/live.ts`）
+
+- 新增 `VISION_TASK_PROMPT`（导出供验证脚本与单测复用）：优化后的明确要求 ——「请帮我识别图片中的题目并转换为 LaTeX 文本，识别我提供的题目步骤，并整理为分步格式。要求：题干与选项完整转写（`stem_text` 为纯文本、`stem_latex` 为整道题的 LaTeX 文本）；学生手写步骤按书写顺序逐条整理进 `steps`（每条含原始文字 `text` 与对应公式 `latex`），不要合并、改写或补全步骤。」
+- `VISION_USER` 改为以 `VISION_TASK_PROMPT` 开头 + 既有输出 schema 后缀；`liveVision` 的 `imageMessage()` 把该文本块与 `image` 图片块放在**同一个 user message** 中发给模型，每次请求（含重试）自动附带。
+- `VISION_SYSTEM` 同步升级：`stem_text` 纯文本原样抄写；`stem_latex` 输出整道题干（含文字与公式）的完整 LaTeX（中文可直接保留或放进 `\text{}`，公式用标准 LaTeX，不带 `$`/`$$`）；手写步骤识别并整理为分步格式 —— `steps` 按书写顺序逐条输出（`idx` 从 1 递增），一行通常一步、一行内明显包含多个独立步骤时拆成多条，每条的 `text` 为原始文字、`latex` 为该步公式；保留「不合并/不改写/不补全」「划掉内容进 `removed_marks`」等原有约束。
+
+### 全链路覆盖
+
+- 网页识别的单图、多图、复做再识别均走 `/api/recognize` → `gateway.call('vision')` → `liveVision`，无绕过路径；平台模型模式经 `completeForRole` → `platformCompletion(messages, …)` 透传同一组 messages；直连智谱/硅基流动经 `chatOnce` → `toOpenAiMessages` 保留文本 + 图片块。
+
+### 等待体验与验证记录
+
+- `apps/web/src/pages/RecognizeView.tsx`：小贴士说明「AI 已自动附带识图要求（题目转 LaTeX、手写步骤分步）」；45 秒兜底提示由「复杂手写题通常需要 1–2 分钟」改为按实测的「通常 10–30 秒，复杂手写可能稍久」，保留实时用时、阶段进度与轮询自动更新。
+- 新增 `tests/unit/vision-prompt-v0913.test.ts`（2 条）：提示词关键词/前缀/系统约束断言；`liveVision` 请求体断言（system 提示词、user 文本块以 `VISION_TASK_PROMPT` 开头并含 schema、同一 message 携带 `data:image/jpeg;base64,…` 图片块）。
+- `scripts/qa-vision-real.ts` 增补记录 `stem_latex` 与 `steps_latex_count`；用两张真实手写图重跑 `docs/verification/vision-prompt-20261225.json`：**6/6 首次尝试成功**（`attempt:0`，无重试/无超时），耗时 `real-photo-1` 13.65/12.39/13.11s（均值 13.05s）、`real-photo-2` 18.54/16.13/17.30s（均值 17.32s）；步骤 8/8/10 与 10/12/11 条，LaTeX 公式覆盖 8/8、8/8、10/10 与 10/10、11/12、10/11（仅纯文字定义域步骤无公式，符合预期）；题干全部输出完整 `stem_latex`。
+- 与 2026-12-24 基线（13.66s / 15.61s，6/6 成功）相比：照片 1 略快、照片 2 因输出完整题干 LaTeX 增加约 1.7s，整体 12.4–18.5s，仍远低于单次 60s 超时与 120s 总预算；无新增重试或超时。
+- 回归：`pnpm run typecheck`、`pnpm run build`（页面标题 `V0.9.13`）、`pnpm run check:secrets`、`pnpm run test:unit` **174/174**、`pnpm run test:v098` **46/46**、`pnpm run test:api:gateway` **28/28** 通过；详细记录见 `docs/verification/vision-prompt-20261225.md`。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.13`；Git 标签 `V0.9.13`。
+
 ## [0.9.12] - 2026-12-24
 
 基线 `0.9.11`。错题上传支持**单图 / 多图两种模式**；上传后自动识别图片内含几道题，识别到多题时页面顶部提供**题号圆圈导航**（参考小猿搜题，点圆圈跳转并定位到对应题号）；每道题单独展示识别结果，**逐题确认后才录入错题本**，未确认的题目不会写入台账。
