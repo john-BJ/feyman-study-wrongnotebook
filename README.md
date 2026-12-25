@@ -2,11 +2,19 @@
 
 > 拍一张错题照片，走完「识别 → 确认 → 定位 → 诊断 → 复习 → 重讲」的完整闭环。
 
-[![version](https://img.shields.io/badge/version-0.9.15-8a4b2a)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.14.2-8a4b2a)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-2f6f4e)](LICENSE)
 [![node](https://img.shields.io/badge/node-%E2%89%A520-3c6e9f)](package.json)
 
-**当前版本：V0.9.15**（确认页精简：移除面向用户的长操作说明横幅，降低界面干扰；官方题源检索提示为托管环境配置所致，本版不改代码）
+**当前版本：V0.9.14.2**（批改页「接下来做什么」按钮组修复：移除整体降透明度，提升次级按钮描边/文字/悬停可点击感；基线包含 V0.9.15 全部改动）
+
+## V0.9.14.2 更新说明（2026-12-25）
+
+- **修复批改页按钮发灰、亮度不足**：`apps/web/src/styles/app.css` 的 `.next-steps` 移除 `opacity: 0.62`（改为 `opacity: 1`），按钮不再被整组降透明度冲淡；次级按钮 `.next-steps .btn:not(.btn-primary):not(:disabled)` 增加清晰描边 `#b9a98b`、深色文字与轻阴影，并补充悬停强调色反馈；`.btn:disabled` 仍保持 `opacity:.5`，禁用/可点击区分明确。
+- **量化效果**：主按钮「讲给同学听」恢复强调色 `rgb(153,60,29)`（文字/底色对比度约 6.63:1）；次级按钮文字对比度约 13.77:1、描边相对面板对比度约 2.05:1（旧样式因整组 0.62 透明度导致主/次按钮均发灰，描边对比度约 1.51:1）。
+- **自由补充功能评估（仅建议，未改代码）**：`GradeView` 的「自由补充」仅写入个人 `notes` 表（≤500 字、仅本人可见），不参与判分/错因标签/台账统计，也未在台账详情、导出与 PDF 中复用；删除入口或改造成「结构化反思 + AI 摘要与建议错因标签（用户确认、不自动改主标签/统计）」的可行性评估见本轮交付说明。
+- **验证**：新增 `tests/unit/grade-actions-style-v09142.test.ts`；`scripts/qa-multiupload.ts` 批改页新增 4 条渲染断言（按钮组 opacity、可点击按钮文字对比度、次级按钮描边对比度、主按钮强调色）；`typecheck`、`test:unit` **180/180**、`test:v098` **46/46**、`test:api:gateway` **28/28**、`test:multiupload` **81/81**、`build`（标题 `V0.9.14.2`）、`verify:rdfz`、`check:secrets` 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.14.2`；基线 `c82f2ca`（V0.9.15），版本号按本轮要求标记为 `0.9.14.2`；详单见 [CHANGELOG.md](CHANGELOG.md) `[0.9.14.2]`。
 
 ## V0.9.15 更新说明（2026-12-25）
 

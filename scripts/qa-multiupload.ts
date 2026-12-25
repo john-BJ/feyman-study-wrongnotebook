@@ -54,6 +54,24 @@ const BASE_MULTI = `http://127.0.0.1:${PORT_MULTI}`
 const BASE_SINGLE = `http://127.0.0.1:${PORT_SINGLE}`
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+type RGB = [number, number, number]
+function parseRgb(s: string): RGB {
+  const m = s.match(/[\d.]+/g) ?? []
+  return [Number(m[0] ?? 0), Number(m[1] ?? 0), Number(m[2] ?? 0)]
+}
+function relLum(rgb: RGB): number {
+  const c = rgb.map((v) => {
+    const x = v / 255
+    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+function contrastRatio(a: RGB, b: RGB): number {
+  const la = relLum(a)
+  const lb = relLum(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
 const passed: string[] = []
 const failed: string[] = []
 function check(cond: boolean, msg: string, detail?: unknown) {
@@ -431,6 +449,52 @@ async function main() {
     await confirmCurrentQuestion(page, false)
     await page.waitForFunction(() => /#\/grade\/task_grade_preview_/.test(location.href), { timeout: 20000 })
     await waitText(page, '再拍一道', 15000)
+    await waitText(page, '接下来做什么', 15000)
+    const actionStyles = await page.evaluate(() => {
+      const wrap = document.querySelector('.next-steps') as HTMLElement | null
+      if (!wrap) return null
+      const buttons = Array.from(wrap.querySelectorAll('button')).map((b) => {
+        const cs = getComputedStyle(b)
+        return {
+          text: (b.textContent ?? '').replace(/\s+/g, ''),
+          disabled: (b as HTMLButtonElement).disabled,
+          opacity: Number(cs.opacity),
+          bg: cs.backgroundColor,
+          color: cs.color,
+          border: cs.borderColor,
+        }
+      })
+      return {
+        opacity: Number(getComputedStyle(wrap).opacity),
+        panelBg: getComputedStyle(wrap.parentElement as HTMLElement).backgroundColor,
+        buttons,
+      }
+    })
+    check(actionStyles?.opacity === 1, 'V0.9.14.2：「接下来做什么」按钮组整体不降透明度（opacity=1）', actionStyles?.opacity)
+    const panelRgb = parseRgb(actionStyles?.panelBg ?? '')
+    const actionButtons = (actionStyles?.buttons ?? []).map((b) => ({
+      ...b,
+      textContrast: Math.round(contrastRatio(parseRgb(b.color), parseRgb(b.bg)) * 100) / 100,
+      borderContrast: Math.round(contrastRatio(parseRgb(b.border), panelRgb) * 100) / 100,
+    }))
+    const enabledActions = actionButtons.filter((b) => !b.disabled)
+    check(
+      enabledActions.length >= 3 && enabledActions.every((b) => b.opacity === 1 && b.textContrast >= 4.5),
+      'V0.9.14.2：可点击操作按钮满亮度且文字对比度达标（不再偏灰像禁用）',
+      enabledActions,
+    )
+    const secondaryActions = enabledActions.filter((b) => !b.text.includes('讲给同学听'))
+    check(
+      secondaryActions.length >= 2 && secondaryActions.every((b) => b.borderContrast >= 1.8),
+      'V0.9.14.2：次级按钮描边相对面板清晰可辨（描边对比度 ≥ 1.8）',
+      secondaryActions.map((b) => ({ text: b.text, borderContrast: b.borderContrast, bg: b.bg })),
+    )
+    const primaryAction = actionButtons.find((b) => b.text.includes('讲给同学听'))
+    check(
+      primaryAction?.bg === 'rgb(153, 60, 29)' && primaryAction?.opacity === 1,
+      'V0.9.14.2：主按钮保持强调色且不再被降透明度冲淡',
+      primaryAction,
+    )
     const url = page.url()
     check(/#\/grade\/task_grade_preview_/.test(url), '单题批改后仍自动把 task_id 写进 URL（#/grade/:id）', url)
     const gradeText = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, '')

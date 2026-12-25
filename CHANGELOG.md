@@ -2,6 +2,29 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.14.2] - 2026-12-25
+
+基线 `c82f2ca`（V0.9.15；版本号按本轮发布要求标记为 `0.9.14.2`）。修复批改页「接下来做什么」按钮组发灰、亮度不足、容易被误认为禁用的问题；「自由补充」仅完成可行性与建议评估，未改代码。
+
+### 按钮可点击感修复（`apps/web/src/styles/app.css`）
+
+- `.next-steps`：移除 `opacity: 0.62`（改为显式 `opacity: 1`）。旧值把内部 4 个按钮整体冲淡：主按钮变浅棕，次级按钮文字与描边发灰，视觉上接近禁用态。
+- `.next-steps .btn:not(.btn-primary):not(:disabled)`：新增清晰描边 `#b9a98b`、深色文字 `var(--ink)`、轻阴影 `0 1px 2px rgba(44,44,42,.08)`；`:hover` 使用 `--accent-2` 描边、`--accent` 文字与 `#fff8ee` 背景，明确可点击反馈。
+- `.btn:disabled` 仍保持 `opacity:.5`，禁用语义不受影响；仅修改样式，未改 `GradeView.tsx` 结构、事件、接口或数据。
+- 量化对照：主按钮文字/底色对比度 6.63:1；次级按钮文字/底色 13.77:1、描边/面板 2.05:1（旧样式因整组 0.62 透明度整体发灰，描边/面板约 1.51:1）。
+
+### 自由补充功能评估（仅建议，未改代码）
+
+- 现状：`GradeView.tsx` 的「自由补充」经 `PATCH /api/gradings/:task_id/note` 存入个人 `notes` 表（≤500 字、仅 owner 可见），不参与判分/错因标签/台账统计，也未在台账详情、导出与 PDF 中复用，当前实际价值偏低。
+- 建议：短期若无复用计划，先隐藏/移除 UI 入口（接口与旧数据保留，低风险、无迁移）；若要强化价值，建议改为「结构化自我反思 + AI 生成反思摘要与建议错因标签（限定七类 `ERROR_LABELS`）」，由用户确认后作为辅助标签，不自动覆盖 `primary_label` 与统计；需补 AI 处理告知、异步/失败降级与成本控制。详细评估见本轮交付说明。
+
+### 验证
+
+- 新增 `tests/unit/grade-actions-style-v09142.test.ts`（静态断言 `.next-steps` 不再含 0.62 透明度、次级按钮描边/悬停样式、禁用仍弱化、按钮与文案仍在）。
+- `scripts/qa-multiupload.ts` 批改页新增 4 条渲染断言（按钮组 `opacity=1`、可点击按钮满亮度且文字对比度 ≥4.5、次级按钮描边对比度 ≥1.8、主按钮保持强调色）；`test:multiupload` **81/81** 通过；截图 `shots/v0910-C1-single-solution-grade.png`（走查产物，不入库）。
+- 回归：`pnpm run typecheck`、`pnpm run test:unit` **180/180**、`pnpm run test:v098` **46/46**、`pnpm run test:api:gateway` **28/28**、`pnpm run test:multiupload` **81/81**、`pnpm run build`（页面标题 `V0.9.14.2`）、`pnpm run verify:rdfz` **16/16**、`pnpm run check:secrets` 通过。
+- **版本**：根 / `apps/server` / `apps/web` 的 `package.json` → `0.9.14.2`；Git 标签 `V0.9.14.2`。
+
 ## [0.9.15] - 2026-12-25
 
 基线 `0.9.14`。用户端体验调整：移除确认页面向用户的冗长操作说明横幅；另一处「官方题源检索未启用」提示经排查为托管环境默认策略/环境变量配置所致，本版不改代码。
